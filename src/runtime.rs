@@ -96,10 +96,8 @@ async fn route(req: &mut Request, env: &Env) -> Outcome<Response> {
         return dashboard::handle(req, env, db, &url).await;
     }
     let auth = req.headers().get("Authorization")?.unwrap_or_default();
-    let denied = Fault(401, "unauthorized");
-    if !auth.starts_with("Bearer thp_") || auth.len() != 54 {
-        return Err(denied);
-    }
+    protocol::bearer(&auth).map_err(|reason| Fault(401, reason))?;
+    let denied = Fault(401, "invalid_agent_key");
     let limiter = env.rate_limiter("LIMITER").map_err(|_| CONFIG)?;
     let ip = req.headers().get("CF-Connecting-IP")?.unwrap_or_default();
     if !limiter

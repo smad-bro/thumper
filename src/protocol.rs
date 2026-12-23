@@ -5,13 +5,38 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
+/// RFC 9110 authentication schemes are case-insensitive. Keep the key exact.
+/// These codes describe the envelope only. Never echo header values.
+pub fn bearer(header: &str) -> Result<&str, &'static str> {
+    if header.is_empty() {
+        return Err("missing_authorization");
+    }
+    let (scheme, rest) = header.split_once(' ').ok_or("expected_bearer")?;
+    if !scheme.eq_ignore_ascii_case("Bearer") {
+        return Err("expected_bearer");
+    }
+    let key = rest.trim_start_matches(' ');
+    if key
+        .split_once(' ')
+        .is_some_and(|(s, _)| s.eq_ignore_ascii_case("Bearer"))
+    {
+        return Err("duplicate_bearer");
+    }
+    let value = key.strip_prefix("thp_").ok_or("invalid_key_format")?;
+    if value.len() != 43
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return Err("invalid_key_format");
+    }
+    Ok(key)
+}
+
 pub fn authorized(header: &str, digests: &str) -> bool {
-    let Some(key) = header.strip_prefix("Bearer ") else {
+    let Ok(key) = bearer(header) else {
         return false;
     };
-    if key.len() != 47 || !key.starts_with("thp_") {
-        return false;
-    }
     let hash = B64.encode(Sha256::digest(key.as_bytes()));
     let mut good = 0u8;
     for d in digests.split(',').take(32) {
@@ -99,6 +124,17 @@ mod tests {
             assert!(!authorized(h, &digest))
         }
         assert!(!authorized(&format!("Bearer {token}"), ""));
+        assert!(authorized(&format!("bearer   {token}"), &digest));
+        assert_eq!(bearer(""), Err("missing_authorization"));
+        assert_eq!(
+            bearer(&format!("Bearer Bearer {token}")),
+            Err("duplicate_bearer")
+        );
+        assert_eq!(
+            bearer(&format!("Bearer {token},another")),
+            Err("invalid_key_format")
+        );
+        assert_eq!(bearer("Basic hidden"), Err("expected_bearer"));
     }
     #[test]
     fn mcp_protocol() {

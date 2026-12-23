@@ -167,6 +167,13 @@ pub fn problem(code: &str) -> String {
     )
 }
 fn copy(id: &str, label: &str, value: &str) -> Markup {
+    if id == "key" {
+        return html! {div class="field secret"{
+            label for="key"{(label)}
+            textarea id="key" readonly rows="2" autocomplete="off" autocapitalize="off" spellcheck="false"{(value)}
+            button hidden type="button" data-copy="key" class="primary" aria-live="polite"{"Copy API key"}
+        }};
+    }
     html! {div class="field"{label for=(id){(label)} div class="copy"{
     input id=(id) type="text" readonly value=(value) spellcheck="false" autocomplete="off";
     button hidden type="button" data-copy=(id) aria-live="polite"{"Copy"}
@@ -363,8 +370,9 @@ fn handoff(kind: &str, origin: &str, id: &str) -> Markup {
             html! {
             button type="button" class="primary" hidden data-copy=(format!("prompt-{id}")) data-muse=""{"Copy setup & open Muse"(icon("external"))}
             p{"Paste the setup message in Muse, then return here to copy your key. Enter it only in Muse’s secure credential form. If no secure form appears, stop."}
-            details{summary{"Already connected but getting 403?"}
-            p{"Ask Muse to retry tool discovery with the saved key and a descriptive User-Agent. A 403 can happen before Thumper receives the key."}
+            details{summary{"Troubleshoot a 401 or 403"}
+            p{"A 401 means Muse needs the raw API key. If you didn’t save it, add a new Muse key and revoke the old one after testing."}
+            p{"For a 403, ask Muse to retry tool discovery with the saved key and a descriptive User-Agent. A 403 can happen before Thumper receives the key."}
             (copy(&format!("retry-{id}"),"Retry message","Retry Thumper with the saved credential and User-Agent Thumper-Muse/1.0. Only initialize and list tools. Do not fetch readings or show credentials. Report the HTTP status and any error code."))}
             details{summary{"Setup message and manual link"}p{(prompt)}
             input id=(format!("prompt-{id}")) type="hidden" value=(prompt);
@@ -396,15 +404,26 @@ pub fn dashboard(s: Screen) -> String {
             "Connect agent",
             html! {section class="narrow"{
             h1{"Connect "(a.name)}
-            p{"Save this key now. You won’t see it again after leaving this page."}
-            (copy("key","API key",token))
-            small{"Keep this key out of chat messages, URLs and source code."}
-            @if matches!(a.kind.as_str(),"Muse"|"VS Code"){
-             div class="handoff"{(handoff(&a.kind,s.origin,a.id()))}
-             details{summary{"Manual MCP setup"}(copy("url","MCP URL",&url))(instructions(&a.kind))}
+            @if a.kind=="Muse"{
+                h2{"1. Set up the connector"}
+                p{"Already have a Connect button in Muse? Skip to step 2."}
+                (handoff(&a.kind,s.origin,a.id()))
+                h2{"2. Copy your API key"}
+                p{"In Muse, choose Connect. Paste only this 47-character key into the secure form. Leave out the word Bearer."}
+                (copy("key","One-time API key",token))
+                small{"Save it before leaving this page. Never paste this key into chat."}
+                details{summary{"Manual MCP setup"}(copy("url","MCP URL",&url))(instructions(&a.kind))}
             }@else{
-             @if a.kind=="MCP"{(copy("url","MCP URL",&url))}@else{(copy("url","Summary URL",&rest))}
-             (instructions(&a.kind))
+                p{"Save this key now. You won’t see it again after leaving this page."}
+                (copy("key","API key",token))
+                small{"Keep this key out of chat messages, URLs and source code."}
+                @if a.kind=="VS Code"{
+                 div class="handoff"{(handoff(&a.kind,s.origin,a.id()))}
+                 details{summary{"Manual MCP setup"}(copy("url","MCP URL",&url))(instructions(&a.kind))}
+                }@else{
+                 @if a.kind=="MCP"{(copy("url","MCP URL",&url))}@else{(copy("url","Summary URL",&rest))}
+                 (instructions(&a.kind))
+                }
             }
             a class="button done" href="/agents"{"View agents"(icon("arrow"))}
             }},

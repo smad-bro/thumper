@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 use wasm_bindgen::{JsCast, prelude::*};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
-use web_sys::{HtmlElement, HtmlInputElement, HtmlSelectElement};
+use web_sys::{HtmlElement, HtmlInputElement, HtmlSelectElement, HtmlTextAreaElement};
 
 #[wasm_bindgen(start)]
 pub fn boot() -> Result<(), JsValue> {
@@ -81,25 +81,58 @@ pub fn boot() -> Result<(), JsValue> {
         let Some(el) = doc.get_element_by_id(&id) else {
             continue;
         };
-        let field = el.dyn_into::<HtmlInputElement>()?;
+        let secret = id == "key";
+        let field = el.dyn_into::<HtmlElement>()?;
+        let document = doc.clone();
         let control = button.clone();
         let w = window.clone();
         let handler = Closure::<dyn FnMut()>::new(move || {
             let muse = control.has_attribute("data-muse");
-            if !muse {
-                field.select();
+            if muse && control.has_attribute("data-open-only") {
+                let _ = w.open_with_url_and_target_and_features(
+                    "https://muse.ai/",
+                    "_blank",
+                    "noopener,noreferrer",
+                );
+                return;
             }
+            let value = if let Some(input) = field.dyn_ref::<HtmlInputElement>() {
+                if !muse {
+                    input.select();
+                }
+                input.value()
+            } else if let Some(input) = field.dyn_ref::<HtmlTextAreaElement>() {
+                input.select();
+                input.value()
+            } else {
+                return;
+            };
             let btn = control.clone();
-            let task = w.navigator().clipboard().write_text(&field.value());
+            let task = w.navigator().clipboard().write_text(&value);
             let window = w.clone();
+            let doc = document.clone();
             spawn_local(async move {
                 let ok = JsFuture::from(task).await.is_ok();
-                btn.set_inner_text(match (ok, muse) {
-                    (true, true) => "Setup copied · Open Muse again",
-                    (true, false) => "Copied",
-                    (false, true) => "Copy the message below manually",
-                    (false, false) => "Copy manually",
+                if ok
+                    && !secret
+                    && let Ok(Some(other)) = doc.query_selector("button[data-copy=key]")
+                {
+                    other.set_text_content(Some("Copy API key"));
+                }
+                btn.set_inner_text(match (ok, muse, secret) {
+                    (true, true, _) => "Open Muse",
+                    (true, _, true) => "API key copied",
+                    (true, _, _) => "Copied",
+                    (false, true, _) => "Copy the message below manually",
+                    (false, _, _) => "Copy manually",
                 });
+                if ok
+                    && (muse || secret)
+                    && let Ok(Some(opener)) = doc.query_selector("button[data-muse]")
+                {
+                    let _ = opener.set_attribute("data-open-only", "");
+                    opener.set_text_content(Some("Open Muse"));
+                }
                 if ok && muse {
                     let _ = window.open_with_url_and_target_and_features(
                         "https://muse.ai/",

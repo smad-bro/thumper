@@ -173,3 +173,6 @@ input[type="file"]::file-selector-button {color:var(--ink); border:0; background
 .google-login {display:block; padding:0; margin:26px 0 12px; background:none}
 .google-login img {display:block; width:216px; height:48px}
 .google-login:hover {background:none; filter:brightness(.93)}
+.secret textarea {display:block; resize:vertical; padding:14px; width:100%; min-height:86px; border-radius:13px; border:1px solid #2b2e3b; background:var(--surface); color:var(--ink); font:16px/1.6 ui-monospace, monospace; word-break:break-all; overflow-wrap:anywhere}
+.secret button {margin-top:12px}
+@media(max-width:335px){.secret textarea {min-height:110px}}

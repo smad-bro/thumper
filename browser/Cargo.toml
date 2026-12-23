@@ -10,7 +10,7 @@ crate-type = ["cdylib"]
 [dependencies]
 wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "0.4"
-web-sys = {version="0.3",features=["Window","Document","Element","Event","NodeList","EventTarget","HtmlInputElement","Navigator","Clipboard","HtmlSelectElement","HtmlElement","FileList","File","Blob"]}
+web-sys = {version="0.3",features=["Window","Document","Element","Event","NodeList","EventTarget","HtmlInputElement","Navigator","Clipboard","HtmlSelectElement","HtmlElement","HtmlTextAreaElement","FileList","File","Blob"]}
 js-sys = "0.3"
 
 [profile.release]

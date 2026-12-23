@@ -158,8 +158,8 @@ impl Vault {
         !self.refresh.is_empty()
     }
     pub fn authorize(&self, header: &str) -> Option<String> {
-        let key = header.strip_prefix("Bearer ")?;
-        if !self.linked() || !key.starts_with("thp_") || key.len() != 47 {
+        let key = crate::protocol::bearer(header).ok()?;
+        if !self.linked() {
             return None;
         }
         let hash = digest(key);

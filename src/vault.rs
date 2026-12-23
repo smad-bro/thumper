@@ -25,6 +25,8 @@ pub struct Client {
 }
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Agent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth: Option<crate::oauth::Grant>,
     #[serde(default = "Access::readings")]
     pub access: Access,
     pub name: String,
@@ -175,29 +177,62 @@ impl Vault {
         let hash = digest(key);
         self.agents
             .iter()
-            .find(|k| bool::from(k.digest.as_bytes().ct_eq(hash.as_bytes())))
+            .find(|k| k.oauth.is_none() && bool::from(k.digest.as_bytes().ct_eq(hash.as_bytes())))
     }
     pub fn issue(&mut self, name: &str, kind: &str, now: i64, access: Access) -> Option<String> {
-        let name = name.trim();
-        if !self.linked()
-            || name.is_empty()
-            || name.chars().count() > 48
-            || name.chars().any(char::is_control)
-            || crate::agents::find(kind).is_none()
-            || self.agents.len() >= MAX_KEYS
-        {
+        if crate::agents::find(kind)?.group == crate::agents::Group::OAuth {
             return None;
         }
         let token = format!("thp_{}", random()?);
-        self.agents.push(Agent {
+        self.add(Agent {
             access,
-            name: name.into(),
+            name: name.trim().into(),
             kind: kind.into(),
             digest: digest(&token),
             created: now,
             access_updated: Some(now),
-        });
+            oauth: None,
+        })?;
         Some(token)
+    }
+
+    pub fn prepare(
+        &mut self,
+        name: &str,
+        kind: &str,
+        now: i64,
+        access: Access,
+        id: &str,
+    ) -> Option<()> {
+        if crate::agents::find(kind)?.group != crate::agents::Group::OAuth
+            || !crate::oauth::valid_id(id)
+        {
+            return None;
+        }
+        // The public connection ID is shorter than any key digest, even on older Workers.
+        self.add(Agent {
+            access,
+            name: name.trim().into(),
+            kind: kind.into(),
+            digest: id.into(),
+            created: now,
+            access_updated: Some(now),
+            oauth: Some(Default::default()),
+        })
+    }
+
+    fn add(&mut self, agent: Agent) -> Option<()> {
+        if !self.linked()
+            || agent.name.is_empty()
+            || agent.name.chars().count() > 48
+            || agent.name.chars().any(char::is_control)
+            || self.agents.len() >= MAX_KEYS
+            || self.agents.iter().any(|a| a.id() == agent.id())
+        {
+            return None;
+        }
+        self.agents.push(agent);
+        Some(())
     }
 }
 impl Pending {

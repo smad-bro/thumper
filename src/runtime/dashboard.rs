@@ -33,6 +33,7 @@ pub fn legacy(env: &Env) -> Outcome<Vault> {
         .take(32)
         .enumerate()
         .map(|(i, d)| Agent {
+            oauth: None,
             access: Access::readings(),
             name: format!("Imported key {}", i + 1),
             kind: "MCP".into(),
@@ -63,6 +64,7 @@ pub fn is_page(path: &str) -> bool {
         path,
         "/" | "/agents"
             | "/agents/new"
+            | "/oauth/authorize"
             | "/profile"
             | "/reports"
             | "/reports/updates"
@@ -160,6 +162,7 @@ async fn save(db: &D1Database, key: &str, v: &Vault, prior: &str) -> Outcome<()>
     }
     Ok(())
 }
+pub(super) mod agent_auth;
 pub(super) mod usage;
 #[derive(serde::Deserialize)]
 struct Row {
@@ -380,7 +383,11 @@ pub async fn handle(
         let google = config(db, &key)
             .await
             .is_ok_and(|(v, _)| can_login(&v, env));
-        return page(ui::login(false, google));
+        let mut response = page(ui::login(false, google))?;
+        if path == "/oauth/authorize" {
+            agent_auth::remember(&mut response, &key, &origin, url)?;
+        }
+        return Ok(response);
     };
     let sid = format!("session:{}", digest(&s.csrf));
     if get(db, &sid).await?.is_none() {
@@ -399,6 +406,11 @@ pub async fn handle(
     {
         return Err(DENIED);
     }
+    if path == "/"
+        && let Some(response) = agent_auth::resume(&cookies, &key, &origin)
+    {
+        return Ok(response);
+    }
     let revision = digest(&prior);
     if post && field("revision")? != revision {
         return Err(STALE);
@@ -416,6 +428,49 @@ pub async fn handle(
         }))
     };
     match path {
+        "/oauth/authorize" => {
+            let params = oauth::fields(
+                url.query()
+                    .filter(|q| q.len() < 8192)
+                    .ok_or(BAD)?
+                    .as_bytes(),
+            )
+            .ok_or(BAD)?;
+            let request = oauth::Request::parse(&key, &origin, &v, &params, now())
+                .ok_or(Fault(400, "agent_request"))?;
+            let agent = v.agents.iter().find(|a| a.id() == request.id).ok_or(BAD)?;
+            let review = seal(
+                &key,
+                &format!("approval:{origin}:{}:{revision}", s.csrf),
+                &request,
+            )
+            .ok_or(CONFIG)?;
+            page(ui::consent(
+                agent,
+                &s.csrf,
+                &revision,
+                &review,
+                request.destination(),
+            ))
+        }
+        "/setup/consent" => {
+            let request: oauth::Request = open(
+                &key,
+                &format!("approval:{origin}:{}:{revision}", s.csrf),
+                field("review")?,
+            )
+            .ok_or(DENIED)?;
+            let allow = match field("decision")? {
+                "yes" => true,
+                "no" => false,
+                _ => return Err(BAD),
+            };
+            let target = request.decide(&mut v, allow, now()).ok_or(STALE)?;
+            if allow {
+                save(db, &key, &v, &prior).await?
+            }
+            page(ui::finish(&target, allow))
+        }
         CALLBACK => callback(url, db, &key, &s, v, &prior).await,
         "/setup/enable-login" if v.linked() && s.google.is_none() && !can_login(&v, env) => {
             start_login(
@@ -596,12 +651,13 @@ pub async fn handle(
                 .filter(|n| !n.is_empty())
                 .map(str::to_owned)
                 .unwrap_or_else(|| {
-                    let mut label = kind.to_string();
+                    let base = crate::agents::find(kind).map_or(kind, |a| a.label());
+                    let mut label = base.to_owned();
                     for i in 2..=vault::MAX_KEYS + 1 {
                         if !v.agents.iter().any(|a| a.name == label) {
                             break;
                         }
-                        label = format!("{kind} {i}");
+                        label = format!("{base} {i}");
                     }
                     label
                 });
@@ -609,9 +665,16 @@ pub async fn handle(
             if !access.profile() && !access.readings_enabled() && !access.comparisons() {
                 return Err(Fault(400, "empty_access"));
             }
-            let token = v
-                .issue(&name, kind, now(), access)
-                .ok_or(Fault(400, "agent"))?;
+            let token = if crate::agents::find(kind)
+                .is_some_and(|app| app.group == crate::agents::Group::OAuth)
+            {
+                v.prepare(&name, kind, now(), access, field("link")?)
+                    .ok_or(Fault(400, "agent"))?;
+                String::new()
+            } else {
+                v.issue(&name, kind, now(), access)
+                    .ok_or(Fault(400, "agent"))?
+            };
 
             save(db, &key, &v, &prior).await?;
             render(&v, "/issued", &BTreeMap::new(), Some(&token))

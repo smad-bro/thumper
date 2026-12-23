@@ -165,11 +165,14 @@ pub fn problem(code: &str) -> String {
             "Check the length of your profile and goals and the units for body details. Go back and try again."
         }
         "empty_access" => {
-            "Choose personal context or at least one health option and category before creating a key."
+            "Choose personal context or at least one health option and category before connecting an agent."
+        }
+        "agent_request" => {
+            "This OAuth request does not match a connection. Use the full URL shown in Agents and select OAuth with automatic registration."
         }
         "agent" => "Choose a short agent name and check that Google Health is linked.",
         "different_account" => {
-            "Use the same Google account. To switch accounts, disconnect Google Health first. This revokes all existing keys."
+            "Use the same Google account. To switch accounts, disconnect Google Health first. This revokes access for all agents."
         }
         "reconnect_google" | "google_unavailable" | "google_timeout" => {
             "Check your Google client credentials and redirect URI. Use the account linked in your Google Health app and try again."
@@ -236,12 +239,12 @@ impl Screen<'_> {
     }
     fn agents(&self, compact: bool) -> Markup {
         html! {
-            @if self.v.agents.is_empty(){p{"Add your first agent to get a private key."}}
+            @if self.v.agents.is_empty(){p{"Add an agent to choose what it can read."}}
             @for a in self.v.agents.iter().take(if compact{4}else{MAX_KEYS}){
                 a class="agent-link" href=(format!("/agents/{}",a.id())){
                     span class="glyph" data-used=[self.used.contains_key(a.id()).then_some("yes")]{(connect::mark(&a.kind))}
                     span class="name"{strong{(a.name)}
-                    small{@if let Some(at)=self.used.get(a.id()){"Last used "(when(*at,self.v.offset))}@else{"No requests yet"}}
+                    small{@if let Some(grant)=&a.oauth{(grant.status(timestamp())) " · "}@if let Some(at)=self.used.get(a.id()){"Last used "(when(*at,self.v.offset))}@else{"No requests yet"}}
                     @if !compact{small{(profile::summary(a.access))}}}
                     (icon("arrow"))
                 }
@@ -282,6 +285,7 @@ pub fn agent_page(s: &Screen, a: &crate::vault::Agent, saved: bool) -> String {
                     }
                     section{
                         h2{"Activity"}
+                        @if let Some(grant)=&a.oauth {p{"OAuth · "(grant.status(timestamp()))}}
                         @if let Some(at)=s.used.get(a.id()){p{"Last used "(when(*at,v.offset))}}@else{p{"No requests yet."}}
                         @if let Some(at)=a.access_updated{small{"Access updated "(when(at,v.offset))}}
                         a class="button detail-link" href=(format!("/reports?agent={}",a.id())){"View usage"(icon("arrow"))}
@@ -290,16 +294,17 @@ pub fn agent_page(s: &Screen, a: &crate::vault::Agent, saved: bool) -> String {
                             small{(a.kind)" · ID "(a.id())}
                             @if a.created>0{small{"Created "(when(a.created,v.offset))}}
                             (connect::handoff(&a.kind,s.origin,a.id()))
+                            @if a.oauth.is_none(){
                             @if a.kind=="REST"{(copy("spec","OpenAPI description",&format!("{}/openapi.json",s.origin)))}
                             @else{(copy("url","MCP URL",&format!("{}/mcp",s.origin)))}
                             @if a.kind=="MCP" || a.kind=="REST"{(instructions(&a.kind))}
-                            small{"If you lost the key, create another and revoke this one."}
+                            small{"If you lost the key, create another and revoke this one."}}
                         }
                         details class="ledger"{
-                            summary{"Revoke key"}
+                            summary{@if a.oauth.is_some(){"Revoke access"}@else{"Revoke key"}}
                             form method="post" action="/setup/revoke"{(s.fields())input type="hidden" name="id" value=(a.id());
                             label class="check"{input type="checkbox" required;"Stop access and remove usage totals for "(a.name)}
-                            button class="danger"{"Revoke key"}}
+                            button class="danger"{@if a.oauth.is_some(){"Revoke access"}@else{"Revoke key"}}}
                         }
                     }
                 }
@@ -364,7 +369,7 @@ fn google(s: &Screen) -> Markup {
     label for="client_secret"{"Client secret"}input name="client_secret" id="client_secret" type="password" required autocomplete="new-password";
     (offset(v,if v.linked(){"renew-offset"}else{"local-offset"}))
     h2{"4. Connect your account"}
-    p{"Thumper stores encrypted Google credentials in your Cloudflare account. Agents with a key can request your approved data and may keep the results. Review "(external("how your data is used","https://github.com/smad-bro/thumper/blob/main/PRIVACY.md"))"."}
+    p{"Thumper stores encrypted Google credentials in your Cloudflare account. Connected agents can request your approved data and may keep the results. Review "(external("how your data is used","https://github.com/smad-bro/thumper/blob/main/PRIVACY.md"))"."}
     button class="primary"{"Continue to Google"(icon("arrow"))}
     @if v.linked(){button formaction="/setup/client"{"Save for next renewal"}}
     }
@@ -374,7 +379,7 @@ fn google(s: &Screen) -> Markup {
     p{"Google sign-in is enabled for the owner. Keep the setup password for recovery."}
     details{summary{"Turn off Google sign-in"}
     form method="post" action="/setup/disable-login"{(s.fields())
-    p{"This signs out all dashboard sessions. Your Google Health grant and agent keys stay active."}
+    p{"This signs out all dashboard sessions. Your Google Health grant and agent connections stay active."}
     button class="danger"{"Turn off and sign out"}}}
     }@else{
     p{"Link your own Google account to sign in next time. This gives that account full dashboard access. Keep your setup password for recovery."}
@@ -392,8 +397,8 @@ fn google(s: &Screen) -> Markup {
     @if !v.linked(){small{"In Google’s Testing mode, reconnect every seven days."}}
     @if v.linked(){
     details class="ledger"{summary{"Disconnect Google Health"}form method="post" action="/setup/disconnect"{
-    (s.fields())p{"Remove local Google credentials and revoke every agent key. Also remove access in "(external("Google connections","https://myaccount.google.com/connections"))"."}
-    label class="check"{input name="confirm" value="yes" type="checkbox" required;"Delete my profile, revoke all keys and disconnect"}
+    (s.fields())p{"Remove local Google credentials and revoke access for all agents. Also remove access in "(external("Google connections","https://myaccount.google.com/connections"))"."}
+    label class="check"{input name="confirm" value="yes" type="checkbox" required;"Delete my profile, revoke all agent access and disconnect"}
     button class="danger"{"Disconnect"}
     }}
     }
@@ -422,7 +427,7 @@ pub fn dashboard(s: Screen) -> String {
         _ if !v.linked() => (
             "Get started",
             html! {div class="gate"{(flow(None))section{
-            h1{"Connect Google Health"}p{"Link your Fitbit data, then give each trusted agent its own read-only key."}
+            h1{"Connect Google Health"}p{"Link your Fitbit data, then choose what each agent can read."}
             a class="button primary" href="/google"{"Set up Google Health"(icon("arrow"))}
             p{small{"You’ll need your Google account and a Google Cloud project."}}
             }}},
@@ -469,6 +474,67 @@ pub fn dashboard(s: Screen) -> String {
     };
     shell(title, Some(&s), body)
 }
+fn timestamp() -> i64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        worker::Date::now().as_millis() as i64 / 1000
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64
+    }
+}
+
+pub fn consent(
+    a: &crate::vault::Agent,
+    csrf: &str,
+    revision: &str,
+    review: &str,
+    dest: &str,
+) -> String {
+    shell(
+        "Review access",
+        None,
+        html! {
+            section class="narrow approval"{
+                h1 class="app-title"{(connect::mark(&a.kind)) span{"Allow "(a.name)"?"}}
+                p{"This connection can read the following for up to 30 days."}
+                strong{(profile::summary(a.access))}
+                (profile::guide())
+                @if a.kind=="ChatGPT" {p{"This plugin can also be used by Dots and other apps on your ChatGPT account."}}
+                @if a.kind=="Claude Duet"{p{"This connector may be shared across Claude and Duet."}}
+                p{"Approve only if you just added Thumper in your own app. The app may keep results. Revoke access anytime in Agents."}
+                small{"Return address"} code{(dest)}
+                form method="post" action="/setup/consent"{
+                    input type="hidden" name="csrf" value=(csrf);
+                    input type="hidden" name="revision" value=(revision);
+                    input type="hidden" name="review" value=(review);
+                    button name="decision" value="no"{"Deny"}
+                    button class="primary" name="decision" value="yes"{"Allow read access"}
+                }
+            }
+        },
+    )
+}
+
+// A same-origin form POST stays within form-action. Navigate to the validated
+// callback separately, without sending the dashboard location as a referrer.
+pub fn finish(dest: &str, allow: bool) -> String {
+    html! {(DOCTYPE) html lang="en"{head{
+        meta charset="utf-8"; meta name="viewport" content="width=device-width, initial-scale=1";
+        title{"Return to your app · Thumper"}
+        meta http-equiv="refresh" content=(format!("0;url={dest}"));
+        link rel="stylesheet" href="/thumper.css";
+    }body{main class="narrow"{
+        h1{@if allow{"Access approved"}@else{"Request declined"}}
+        a class="button done" href=(dest) rel="noreferrer"{"Return to your app"(icon("arrow"))}
+    }}}}
+    .into_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,6 +1,6 @@
 # Thumper
 
-Ask Muse, Claude or another AI agent about your Fitbit or Pixel Watch data. Thumper runs in your Cloudflare account. You control what each agent can read.
+Ask ChatGPT, Claude, Muse or another agent about your Fitbit or Pixel Watch data. Thumper runs in your Cloudflare account. You control what each agent can read.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/smad-bro/thumper)
 
@@ -30,26 +30,27 @@ In [Google’s Testing mode](https://developers.google.com/health/setup#token_be
 
 ## 3. Connect your agent
 
-Under **Access for this key**, review what to share. Daily readings and history are on by default. Profile sharing and comparisons are off.
+Go to **Agents → Add agent**. Review **What this agent can read**. Daily readings and history are on by default. Profile sharing and comparisons are off.
 
-Select **Open** beside your app. Return to Thumper to copy the **one-time key**. Never paste it into chat.
+**Sign in with Thumper** skips API keys. Select **Open**, finish setup in the app and approve the read-only permissions in Thumper.
 
-| Agent | Finish connecting |
+| App | What to do |
 | --- | --- |
-| **Muse** | Review and send the copied setup message. Enter the key only in the secure **Connect** form. |
-| **Claude** | Add a custom connector with the copied URL. Choose **API key** and **Authorization: Bearer**. |
-| **Mistral Vibe** | In **Connectors**, add a custom MCP connector. Paste the URL and use the key as the bearer token. |
-| **VS Code** | Install and start Thumper for GitHub Copilot. Enter the key in the password prompt. |
-| **Cursor or LM Studio** | Review the installation. Replace `<THUMPER_API_KEY>` in your private MCP settings and keep the `Bearer ` prefix. |
+| Hermes Agent or OpenBot | Review and install the prefilled server. |
+| ChatGPT & Dots | Add a custom MCP server in Plugins. Paste the copied URL and choose OAuth. |
+| Claude & Duet | Add a custom web connector. Paste the URL and choose OAuth with automatic registration. |
+| Codex, Gemini or Grok Bot | Add the copied URL in MCP settings, Custom apps or Connect apps. Choose OAuth. |
 
-For other agents, use **MCP** (Streamable HTTP) or **REST** (GET) with bearer authentication. [See the chooser and setup tips](docs/guide.md#open-an-agent).
+Dots and Duet can use their parent app’s connection where supported. Permissions and usage apply to the shared connection. Check your account’s app settings before approving.
+
+**API key apps** include Muse, Mistral Vibe, VS Code, Cursor and LM Studio. Return to Thumper for the one-time key. Never paste it into chat. [See the chooser, manual setup and app instructions](docs/guide.md#open-an-agent).
 
 To test MCP, ask **“List Thumper’s tools without reading my data.”** With daily readings enabled, look for `get_health`.
 
 ## After setup
 
 - **Profile** — Save your routine and goals once.
-- **Agents** — Add another agent, edit permissions, enable **Baseline & changes** or revoke a key.
+- **Agents** — Add another agent, edit permissions, enable **Baseline & changes** or revoke access.
 - **Reports → Usage** — View 7 or 30 days of requests by agent and tool, or download a CSV.
 - **Reports → Data updates → Check now** — See the latest readings and record dates. Device sync time is unavailable.
 

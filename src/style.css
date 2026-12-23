@@ -344,3 +344,11 @@ button:disabled {cursor:wait; opacity:.7}
  .switch a {padding-inline:10px}
  .section-head .button,.section-head button {padding-inline:14px; font-size:14px}
 }
+.shared-apps {align-content:center; border-top:1px solid var(--line); padding:14px 0}
+.shared-apps a {display:inline-flex; align-items:center; margin:6px 18px 0 0; gap:5px; font-size:15px}
+.shared-apps svg {width:15px; height:15px}
+.app-mark:is([src="/logos/hermes.png"],[src="/logos/openbot.png"],[src="/logos/chatgpt.png"]) {border-radius:24%}
+.approval strong {color:var(--lime)}
+.approval code {display:block; margin-top:6px; overflow-wrap:anywhere}
+.approval form {display:flex; gap:12px; margin-top:28px; flex-wrap:wrap}
+.approval form .primary {flex:1}

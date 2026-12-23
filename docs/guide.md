@@ -4,9 +4,30 @@
 
 ## Open an agent
 
-Go to **Agents → Add agent**. Expand **Access for this key** to choose permissions or give the agent a custom name. Click **Open** once. Keep the Thumper tab open for your key.
+Go to **Agents → Add agent**. Review **What this agent can read**, then select **Open**. You can give the connection a custom name.
 
-![Thumper app chooser with web apps, desktop apps and manual MCP and REST setup](agents.png)
+![Thumper chooser with seven OAuth options, app launchers and manual setup](agents.png)
+
+### Sign in with Thumper
+
+Use the **full MCP URL** shown in Thumper, including the connection ID. Choose **OAuth** with automatic registration if prompted. Sign in to your own Thumper dashboard, verify the return address and approve only a request you just started. No agent API key or Google client secret is needed.
+
+| App | Finish setup |
+| --- | --- |
+| [ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) & [Dots](https://help.openai.com/en/articles/20001529-dots-privacy-security-and-safety-faqs) | In Plugins, add a custom MCP server named Thumper. Paste the URL, review the tools and connect. Open Dots to use the shared plugin. |
+| [Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) & [Duet](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities) | Add a custom web connector named Thumper with the copied URL. Choose Sign in now and Register automatically. Open Duet to use the connector where supported. |
+| [Codex](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) | In Settings → MCP servers, add a Streamable HTTP server named Thumper with the copied URL. Select Authenticate. |
+| [Gemini](https://support.google.com/gemini/answer/17209137) | In Connected Apps → Custom apps, add Thumper with the copied URL. Google limits availability by account and region. |
+| [Hermes Agent](https://hermesagent.com/docs/reference/mcp-config-reference) or [OpenBot](https://github.com/openbot-hub/openbot/blob/main/packages/contracts/src/mcp-install-links.ts) | Confirm the prefilled server, then sign in. The installer receives only the server address and public settings. |
+| [Grok Bot](https://docs.grok.com/grok-bot/deep-links) | The button opens an optional unsent draft for your primary bot. Under Connect apps, add a custom MCP connector and paste the copied URL. |
+
+**Shared connections** use the same permissions and usage report. ChatGPT plugins can also be available to Dots, ChatGPT Work and Codex. Claude web connectors may be available to Duet. Thumper cannot separate requests that use the same credentials. Use the separate Codex entry for a dedicated local MCP connection. Account and workspace policies may restrict custom connectors.
+
+For an existing connection, go to **Agents → your agent → Connection setup**. Reopen setup there if a popup was blocked, clipboard access failed or you need to sign in again after 30 days. **Authorized** means sign-in finished. **Last used** confirms the server received an authenticated request.
+
+### Apps using an API key
+
+Keep Thumper open to copy the key. Never paste it into a chat. Claude also offers this option if you prefer a manual connection.
 
 | App | What opens | What you do |
 | --- | --- | --- |
@@ -22,7 +43,7 @@ If the browser blocks a popup or clipboard access, use the link or manual instru
 
 ## Agent permissions
 
-For a new connection, open **Agents → Add agent → Access for this key**. Each key starts with daily readings for all three health categories. Use a separate key for each agent. After connecting, check **Last used** under **Agents** to confirm the first successful request.
+For a new connection, open **Agents → Add agent → What this agent can read**. Each connection starts with daily readings for all three health categories. Use a separate connection for each agent. After connecting, check **Last used** under **Agents** to confirm the first successful request.
 
 For an existing connection, open **Agents**, choose the agent and select **Save access** after editing. The next request uses the new permissions. If the tool list looks outdated, refresh it. For Muse, use **Refresh Muse tools** on the agent page.
 
@@ -44,7 +65,7 @@ Shared profile fields and relevant comparisons travel with health responses auto
 
 Thumper calculates a median for steps, main sleep duration by local wake date, resting heart rate and heart rate variability (RMSSD). Each metric needs at least seven distinct days of data in the preceding 28 days. Missing or conflicting values are excluded. A reported zero counts. Without enough history, the median and change are unknown.
 
-To stop all access for an agent, choose **Revoke key**. This also deletes its usage totals. For full removal, see [Privacy and deletion](../PRIVACY.md#stop-sharing-or-remove-data).
+To stop all access for an agent, choose **Revoke access** or **Revoke key**. This also deletes its usage totals. For full removal, see [Privacy and deletion](../PRIVACY.md#stop-sharing-or-remove-data).
 
 ## Reports
 
@@ -84,15 +105,17 @@ To use Google next time, sign in with your setup password and choose **Health �
 - **Lost key or 401** — A bearer token field takes the key alone, starting with `thp_`. If you lost it, add a replacement agent, test the new key and revoke the old one.
 - **Muse already shows Connect** — Skip the setup message. Enter the key only in the secure credential form. If there’s no secure form, stop.
 - **Muse shows 403** — Open **Agents → Muse → Connection setup → Troubleshoot a 401 or 403**. Copy the retry message. For [Cloudflare error 1010](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-1xxx-errors/error-1010/), use a descriptive User-Agent such as `Thumper-Muse/1.0`. For `origin_denied`, confirm you created a **Muse** key and the client is using its actual origin.
-- **No tools** — Check the agent’s permissions, then refresh tool discovery. A client that supports only OAuth cannot use Thumper’s bearer key directly.
+- **No tools** — Check the agent’s permissions, then refresh tool discovery. For OAuth, use the full URL from Connection setup and select automatic client registration. The plain /mcp URL requires a key.
 
 Keep keys, headers, client credentials and callback URLs containing codes out of messages and support requests.
 
 ## API
 
-Use the HTTPS URL of your own Worker. Put the key in the client’s secure bearer field or use a protected `Authorization: Bearer <key>` header. Never put the key in a URL.
+OAuth apps use `POST /mcp/{connection-id}` on your own HTTPS Worker. The initial 401 response points the client to its OAuth discovery metadata. [Read about authorization and token lifetimes](../SECURITY.md#agent-oauth).
 
-For MCP, choose **Streamable HTTP** and use `POST /mcp`. For REST, authenticated `GET /openapi.json` lists the routes available to the key. Tool discovery returns descriptions without reading health or profile data.
+For API keys, put the key in the client’s secure bearer field or use a protected `Authorization: Bearer <key>` header. Never put the key in a URL.
+
+For MCP with an API key, choose **Streamable HTTP** and use `POST /mcp`. For REST, authenticated `GET /openapi.json` lists the routes available to the key. Tool discovery returns descriptions without reading health or profile data.
 
 | MCP tool | REST example | Result |
 | --- | --- | --- |
@@ -144,3 +167,5 @@ The sign-in button uses [Google’s official branding asset](https://developers.
 The dashboard serves these files locally. Product names and marks belong to their owners. The MIT license covers Thumper’s code and grants no rights to third-party marks.
 
 [Meta Muse app icon](https://muse.ai/images/landing/brand/muse-app-icon.svg) · [Claude icon](https://claude.com/icon.svg) · [Mistral brand mark](https://mistral.ai/brand/) · [VS Code brand kit](https://code.visualstudio.com/brand) · [Cursor icon](https://cursor.com/marketing-static/favicon.svg) · [LM Studio icon](https://lmstudio.ai/assets/marketing/logo-192x192.png) · [MCP site icon](https://modelcontextprotocol.io/)
+
+[ChatGPT icon](https://chatgpt.com/cdn/assets/startup-v2/optimized/assets/favicon-180x180.9e0103ce69.png) · [Codex desktop app](https://openai.com/codex/) · [Gemini icon](https://www.gstatic.com/lamda/images/gemini_sparkle_4g_512_lt_f94943af3be039176192d.png) · [Hermes Agent icon](https://hermesagent.com/assets/hermes-agent/icon.png) · [OpenBot icon](https://openbot.run/apple-touch-icon.png) · [Grok icon](https://grok.com/grok-marketing-site/favicon.svg)

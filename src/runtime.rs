@@ -1,4 +1,5 @@
 use crate::health::{Signal, Window, signals};
+use crate::oauth;
 use crate::protocol::{self, Action};
 use crate::reports::Event;
 use crate::vault::Vault;
@@ -56,14 +57,26 @@ pub async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response>
     let h = res.headers_mut();
     h.set("Cache-Control", "no-store, private")?;
     h.set("X-Content-Type-Options", "nosniff")?;
-    h.set("Referrer-Policy", "same-origin")?;
+    h.set(
+        "Referrer-Policy",
+        if req.path() == "/setup/consent" {
+            "no-referrer"
+        } else {
+            "same-origin"
+        },
+    )?;
     h.set(
         "Content-Security-Policy",
         "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; style-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self'; form-action 'self' https://accounts.google.com",
     )?;
     h.set("X-Robots-Tag", "noindex, nofollow")?;
     if status == 401 && !dashboard::is_page(&req.path()) {
-        h.set("WWW-Authenticate", "Bearer realm=\"thumper\"")?
+        if oauth::mcp_id(&req.path()).is_some() {
+            let origin = req.url()?.origin().ascii_serialization();
+            h.set("WWW-Authenticate",&format!(r#"Bearer resource_metadata="{origin}/.well-known/oauth-protected-resource{}", scope="thumper.read offline_access""#,req.path()))?
+        } else {
+            h.set("WWW-Authenticate", "Bearer realm=\"thumper\"")?
+        }
     }
     if status == 429 {
         h.set("Retry-After", "60")?
@@ -71,7 +84,13 @@ pub async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response>
     if status == 405 {
         h.set(
             "Allow",
-            if req.path() == "/mcp" || req.path().starts_with("/setup/") {
+            if matches!(
+                req.path().as_str(),
+                "/mcp" | "/oauth/token" | "/oauth/register"
+            ) || oauth::mcp_id(&req.path()).is_some()
+                || req.path().starts_with("/setup/")
+                || req.path().starts_with("/oauth/register/")
+            {
                 "POST"
             } else {
                 "GET"
@@ -87,32 +106,42 @@ async fn route(req: &mut Request, env: &Env) -> Outcome<Response> {
         return Err(BAD);
     }
     // A hosted connector may forward its own Origin. Accept it only on the
-    // MCP endpoint, then require a key explicitly created for that provider.
+    // MCP endpoint, then require a connection created for that provider.
     let requested = req.headers().get("Origin")?;
     let own = url.origin().ascii_serialization();
+    let oauth_path = oauth::mcp_id(url.path()).is_some();
+    let mcp = url.path() == "/mcp" || oauth_path;
     let provider = match requested.as_deref() {
         None => None,
         Some(origin) if origin == own => None,
-        Some(origin)
-            if url.path() == "/mcp" && req.method() == Method::Post && url.query().is_none() =>
-        {
-            Some(
-                crate::agents::APPS
-                    .iter()
-                    .find(|app| app.site == Some(origin))
-                    .ok_or(Fault(403, "origin_denied"))?,
-            )
-        }
+        Some(origin) if mcp && req.method() == Method::Post && url.query().is_none() => Some(
+            crate::agents::APPS
+                .iter()
+                .find(|app| {
+                    app.site == Some(origin)
+                        && (app.group == crate::agents::Group::OAuth) == oauth_path
+                })
+                .ok_or(Fault(403, "origin_denied"))?,
+        ),
         _ => return Err(Fault(403, "origin_denied")),
     };
     let database = env.d1("THUMPER_DB").ok();
+    if let Some(db) = &database
+        && dashboard::agent_auth::public(url.path())
+    {
+        return dashboard::agent_auth::client(req, env, db, &url).await;
+    }
     if let Some(db) = &database
         && dashboard::is_page(url.path())
     {
         return dashboard::handle(req, env, db, &url).await;
     }
     let auth = req.headers().get("Authorization")?.unwrap_or_default();
-    protocol::bearer(&auth).map_err(|reason| Fault(401, reason))?;
+    if oauth_path {
+        oauth::bearer(&auth).ok_or(Fault(401, "invalid_token"))?;
+    } else {
+        protocol::bearer(&auth).map_err(|reason| Fault(401, reason))?;
+    }
     let denied = Fault(401, "invalid_agent_key");
     let limiter = env.rate_limiter("LIMITER").map_err(|_| CONFIG)?;
     let ip = req.headers().get("CF-Connecting-IP")?.unwrap_or_default();
@@ -128,7 +157,17 @@ async fn route(req: &mut Request, env: &Env) -> Outcome<Response> {
     } else {
         (dashboard::legacy(env)?, String::new())
     };
-    let agent = config.authorize(&auth).ok_or(denied)?;
+    let agent = if oauth_path {
+        oauth::authorize(
+            &config,
+            &auth,
+            url.as_str(),
+            Date::now().as_millis() as i64 / 1000,
+        )
+    } else {
+        config.authorize(&auth)
+    }
+    .ok_or(denied)?;
     if provider.is_some_and(|app| agent.kind != app.name) {
         return Err(Fault(403, "origin_denied"));
     }
@@ -139,7 +178,7 @@ async fn route(req: &mut Request, env: &Env) -> Outcome<Response> {
     let mut event = Event::new(url.path());
     let res = api(req, &url, &config, agent.access, &mut event).await;
     if let Some(db) = database
-        && (url.path() == "/mcp" || url.path().starts_with("/v1/"))
+        && (mcp || url.path().starts_with("/v1/"))
     {
         event.failed |= !res
             .as_ref()
@@ -148,7 +187,7 @@ async fn route(req: &mut Request, env: &Env) -> Outcome<Response> {
             key_id: agent.id(),
             revision: &revision,
             offset: config.offset,
-            mcp: url.path() == "/mcp",
+            mcp,
             elapsed: Date::now().as_millis().saturating_sub(start) as i64,
             event,
         };
@@ -166,7 +205,7 @@ async fn api(
     access: Access,
     event: &mut Event,
 ) -> Outcome<Response> {
-    if url.path() == "/mcp" {
+    if url.path() == "/mcp" || oauth::mcp_id(url.path()).is_some() {
         if req.method() != Method::Post {
             return Err(Fault(405, "method_not_allowed"));
         }

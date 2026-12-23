@@ -3,6 +3,7 @@
 pub mod agents;
 pub mod baseline;
 pub mod health;
+pub mod oauth;
 pub mod protocol;
 pub mod reports;
 #[cfg(target_arch = "wasm32")]

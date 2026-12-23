@@ -2,7 +2,10 @@
 use super::*;
 use crate::agents::{self, APPS, App, Group};
 use crate::vault::Agent;
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::{
+    Engine,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+};
 
 pub(super) fn mark(kind: &str) -> Markup {
     html! {
@@ -15,17 +18,25 @@ pub(super) fn mark(kind: &str) -> Markup {
 }
 
 fn picker_row(app: &App, url: &str, input_id: &str) -> Markup {
+    let linked = format!("{url}/{input_id}");
+    let url = if app.group == Group::OAuth {
+        &linked
+    } else {
+        url
+    };
     let dest = launch(app, url, input_id);
+    let label = app.label();
     let copy_text = match app.name {
         "Muse" => Some(muse_prompt(url)),
-        _ if app.group == Group::Web => Some(url.to_owned()),
+        "OpenBot" | "Hermes Agent" => None,
+        _ if matches!(app.group, Group::Web | Group::OAuth) => Some(url.to_owned()),
         _ => None,
     };
     html! {
         button class="pick" type="submit" name="kind" value=(app.name)
           data-launch=[dest.as_deref()] data-setup=[copy_text.as_deref()] {
             span class="glyph"{(mark(app.name))}
-            span class="pick-text"{b{(app.name)} small{(app.hint)}}
+            span class="pick-text"{b{(label)} small{(app.hint)}}
             @if dest.is_some() {
                 span class="open-app" { "Open" (icon("external")) }
             } @else { (icon("arrow")) }
@@ -41,14 +52,15 @@ pub(super) fn picker(s: &Screen) -> Markup {
     html! {
         section class="picker"{
             h1{"Choose an agent"}
-            p{"Open an app to create its read-only key. Return here to copy it."}
+            p{"Choose what to share, then open your app. All access is read-only."}
             form action="/setup/issue" method="post" class="chooser"{
                 (s.fields())
                 // Pressing Enter in the optional label must not select the first app.
                 button type="submit" hidden disabled {}
                 input type="hidden" id="chosen-app";
+                input type="hidden" name="link" value=(input_id);
                 details class="new-access" {
-                    summary{"Access for this key"}
+                    summary{"What this agent can read"}
                     (profile::permissions("",Access::readings()))
                     (profile::guide())
                     label for="agent-name"{"Custom name " span class="muted"{"(optional)"}}
@@ -58,12 +70,19 @@ pub(super) fn picker(s: &Screen) -> Markup {
                 small class="customized"{"Custom permissions selected."}
                 p role="alert" id="choose-access" hidden{"Select at least one permission before opening an agent."}
                 div class="app-groups"{
-                    @for (group,name) in [(Group::Web,"Web apps"),(Group::Desktop,"Desktop apps"),(Group::Manual,"Manual setup")]{
-                        section class=[(group==Group::Manual).then_some("manual-apps")] {
+                    @for (group,name) in [(Group::OAuth,"Sign in with Thumper"),(Group::Web,"Web apps · API key"),(Group::Desktop,"Desktop apps · API key"),(Group::Manual,"Manual setup")]{
+                        section class=[matches!(group,Group::Manual|Group::OAuth).then_some("manual-apps")] {
                             h2{(name)}
                             div {
                                 @for app in APPS.iter().filter(|a|a.group==group) {
                                     (picker_row(app,&url,input_id))
+                                }
+                                @if group==Group::OAuth{
+                                    div class="shared-apps"{
+                                        small{"Already connected?"}
+                                        (external("Open Dots","https://chatgpt.com/dots"))
+                                        (external("Open Duet","https://claude.ai/duet"))
+                                    }
                                 }
                             }
                         }
@@ -108,7 +127,30 @@ fn muse_handoff(url: &str, id: &str) -> Markup {
 
 fn launch(app: &App, url: &str, id: &str) -> Option<String> {
     match app.name {
-        "Claude" => Some(format!("{}/customize/connectors", app.site?)),
+        "ChatGPT" => Some("https://chatgpt.com/plugins".into()),
+        "Codex" => Some("codex://settings".into()),
+        "Gemini" => Some("https://gemini.google.com/apps".into()),
+        "Hermes Agent" => {
+            let config = serde_json::json!({"url":url,"auth":"oauth"});
+            Some(format!(
+                "hermes://mcp/install?name=Thumper&config={}",
+                URL_SAFE_NO_PAD.encode(config.to_string())
+            ))
+        }
+        "OpenBot" => {
+            let config = serde_json::json!({"type":"http","url":url});
+            Some(format!(
+                "https://openbot.run/mcp/install?name=Thumper&config={}",
+                form_encode(&STANDARD.encode(config.to_string()))
+            ))
+        }
+        "Grok Bot" => Some(format!(
+            "grokbot://app/v1/prompt?text={}",
+            form_encode(
+                "Help me add a custom MCP connector named Thumper with OAuth. Show me where to paste the server URL in settings. Do not request a key or read health data."
+            )
+        )),
+        "Claude" | "Claude Duet" => Some(format!("{}/customize/connectors", app.site?)),
         "VS Code" => Some(vscode(url, id)),
         "Cursor" | "LM Studio" => {
             // The install URI may enter browser history. Only a placeholder can go in it.
@@ -130,6 +172,9 @@ pub(super) fn handoff(kind: &str, origin: &str, id: &str) -> Markup {
     let Some(app) = agents::find(kind) else {
         return html! {};
     };
+    if app.group == Group::OAuth {
+        return oauth_setup(app, &format!("{url}/{id}"));
+    }
     let Some(dest) = launch(app, &url, id) else {
         return html! {};
     };
@@ -156,12 +201,41 @@ pub(super) fn handoff(kind: &str, origin: &str, id: &str) -> Markup {
     }
 }
 
+fn oauth_setup(app: &App, url: &str) -> Markup {
+    let Some(dest) = launch(app, url, "") else {
+        return html! {};
+    };
+    let label = match app.name {
+        "Claude Duet" => "Claude",
+        _ => app.name,
+    };
+    html! {
+        div class="launch"{
+            a class="button" href=(dest) target=[dest.starts_with("https:").then_some("_blank")] rel="noopener noreferrer"{"Open "(label)(icon("external"))}
+        }
+        @match app.name{
+            "ChatGPT"=>p{"In Plugins, choose " b{"Add custom MCP server"} ". Name it Thumper, paste the URL and choose OAuth with automatic registration. Your dot can use this same plugin. " (external("Open Dots","https://chatgpt.com/dots"))},
+            "Claude Duet"=>p{"Add a custom web connector named Thumper. Paste the URL, choose " b{"Sign in now"} " and " b{"Register automatically"} ". Duet uses your Claude connectors where supported. " (external("Open Duet","https://claude.ai/duet"))},
+            "Codex"=>p{"In Settings, choose " b{"MCP servers → Add server → Streamable HTTP"} ". Name it Thumper, paste the URL and select Authenticate."},
+            "Gemini"=>p{"In Connected Apps, add Thumper under " b{"Custom apps"} " and paste the URL. Custom apps are available on eligible accounts only."},
+            "OpenBot"|"Hermes Agent"=>p{"Review the prefilled server, install Thumper and sign in. If the installer didn’t open, add the URL below as a remote HTTP MCP server with OAuth."},
+            "Grok Bot"=>p{"The draft is optional. In Connect apps, add a custom MCP connector named Thumper. Paste the URL in settings and choose OAuth."},
+            _=>{}
+        }
+        p{"Review access in Thumper and approve. No API key needed."}
+        (copy("url","MCP URL",url))
+    }
+}
+
 pub(super) fn issued(a: &Agent, origin: &str, token: &str) -> Markup {
     let url = format!("{origin}/mcp");
     let kind = a.kind.as_str();
     html! {
         section class="narrow issued"{
             h1 class="app-title"{(mark(kind)) span{"Connect "(a.name)}}
+            @if a.oauth.is_some(){
+                (handoff(kind,origin,a.id()))
+            } @else {
             @if kind=="Muse"{
                 p{"If Muse already shows Connect, skip to the key."}
                 (handoff(kind,origin,a.id()))
@@ -182,6 +256,7 @@ pub(super) fn issued(a: &Agent, origin: &str, token: &str) -> Markup {
             } @else if !matches!(kind,"Claude"|"Mistral Vibe"){
                 details class="fallback"{summary{"Manual MCP setup"}(copy("url","MCP URL",&url))(instructions(kind))}
             }
+            }
             a class="button done" href="/agents"{"View agents"(icon("arrow"))}
         }
     }
@@ -193,6 +268,43 @@ mod tests {
     use base64::Engine;
     const HOST: &str = "https://worker.example";
     const URL: &str = "https://worker.example/mcp";
+
+    #[test]
+    fn oauth_buttons_use_public_config_only() {
+        let id = "abcd1234abcd1234";
+        let url = format!("{URL}/{id}");
+        for app in APPS.iter().filter(|a| a.group == Group::OAuth) {
+            let row = picker_row(app, URL, id).into_string();
+            let dest = launch(app, &url, id).unwrap();
+            assert!(!row.contains("thp_") && !row.contains("client_secret"));
+            assert!(row.contains(app.logo.unwrap().0));
+            if matches!(app.name, "Hermes Agent" | "OpenBot") {
+                let parsed = url::Url::parse(&dest).unwrap();
+                let values: BTreeMap<_, _> = parsed.query_pairs().collect();
+                assert_eq!(values.len(), 2);
+                assert_eq!(values["name"], "Thumper");
+                let (engine, expected) = if app.name == "OpenBot" {
+                    assert!(dest.starts_with("https://openbot.run/mcp/install?"));
+                    (STANDARD, serde_json::json!({"type":"http","url":url}))
+                } else {
+                    assert!(dest.starts_with("hermes://mcp/install?"));
+                    (
+                        URL_SAFE_NO_PAD,
+                        serde_json::json!({"auth":"oauth","url":url}),
+                    )
+                };
+                let bytes = engine.decode(values["config"].as_bytes()).unwrap();
+                assert_eq!(
+                    serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+                    expected
+                );
+                assert!(!row.contains("data-setup="));
+            } else {
+                assert!(row.contains(&format!(r#"data-setup="{url}""#)));
+                assert!(!dest.contains(id));
+            }
+        }
+    }
 
     #[test]
     fn desktop_templates_only_contain_a_remote_url_and_placeholder() {
@@ -250,6 +362,17 @@ mod tests {
         let mut names = std::collections::BTreeSet::new();
         for app in APPS {
             assert!(names.insert(app.name));
+            if app.group == Group::OAuth {
+                assert!(v.issue("Private name", app.name, 123, access).is_none());
+                let id = format!("{:016}", names.len());
+                v.prepare("Private name", app.name, 123, access, &id)
+                    .unwrap();
+                let page = issued(v.agents.last().unwrap(), HOST, "").into_string();
+                assert!(page.contains(&format!("{URL}/{id}")));
+                assert!(!page.contains("thp_") && !page.contains("One-time API key"));
+                assert!(app.logo.is_some());
+                continue;
+            }
             let token = v.issue("Private name", app.name, 123, access).unwrap();
             let active = v.authorize(&format!("Bearer {token}")).unwrap();
             assert_eq!(active.kind, app.name);

@@ -12,13 +12,15 @@ The Worker keeps Google credentials, permissions, identity digest, connection me
 
 Enabling Google sign-in links one owner to the dashboard. That separate sign-in requests OpenID identity and email from Google. Thumper uses Google’s user information endpoint and saves a digest of the account identifier. The sign-in flow uses a short-lived secure cookie. It does not save a sign-in refresh token. Some operators configure their own verified Gmail address as a private Worker secret for the first login.
 
-Thumper loads logos locally. **Open** launches the selected site or installed app. Depending on the app it copies the server URL, copies setup instructions, opens an unsent draft or passes public configuration to an installer. Your Worker address and connection ID may appear in your clipboard, browser history or the receiving app. Launch links exclude health data, profile details and tokens.
+Choosing an agent opens a local guide. Thumper stores unfinished setups separately in the encrypted configuration. Each expires after 30 minutes. Expired setups stop working and are removed on the next configuration write. **Cancel setup** removes a draft immediately. Until you select **Save agent**, a draft allows only connection checks and discovery. Thumper stores whether the test succeeded and excludes these requests from usage reports.
+
+Thumper loads logos locally. The launch button on the guide opens the selected site or installed app. Depending on the app it copies the server URL, copies setup instructions, opens an unsent draft or passes public configuration to an installer. Your Worker address and connection ID may appear in your clipboard, browser history or the receiving app. Launch links exclude health data, profile details and tokens.
 
 **Sign in with Thumper** creates a pending connection. Only owner approval can grant access. Thumper stores the connection ID, permissions, expiration times, hashed client and token identifiers, and temporary authorization details in the encrypted configuration. A secure cookie may retain a pending request for five minutes during sign-in. Expired grants stop working. Remove the connection in Agents to delete the record. The agent receives its own access and refresh tokens.
 
 A plugin can be shared across products. [Dots](https://help.openai.com/en/articles/20001529-dots-privacy-security-and-safety-faqs) can use ChatGPT plugins. [Claude Duet](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities) can use supported Claude web connectors. Thumper reports usage per connection and cannot tell which surface used shared credentials. Check access in the app before authorizing health data.
 
-**API key apps** show the key once in Thumper. Only **Copy API key** copies it. Clipboard managers may retain it. Cursor and LM Studio may store it in plain text in personal settings. Never use a shared workspace for a private health connection.
+**API key apps** show the key once in Thumper. The setup message and app launcher never include the key. Clipboard managers may retain it. Cursor and LM Studio may store it in plain text in personal settings. Never use a shared workspace for a private health connection.
 
 ## Your profile and agent access
 

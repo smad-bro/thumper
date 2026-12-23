@@ -26,6 +26,7 @@ pub fn date(day: i64) -> NaiveDate {
 
 #[derive(Default)]
 pub struct Event {
+    pub listed: bool,
     pub kind: &'static str,
     pub failed: bool,
     pub partial: bool,
@@ -108,8 +109,35 @@ impl Totals {
     }
 }
 
+/// Overview summaries come from the same aggregate rows as Reports. A request
+/// timestamp alone is not evidence that any health data left the Worker.
+#[derive(Default)]
+pub struct Activity {
+    pub last_health: i64,
+    pub health_kind: &'static str,
+    pub checks: i64,
+    pub profiles: i64,
+}
+impl Activity {
+    fn observe(&mut self, row: &Row) {
+        match row.kind.as_str() {
+            "discovery" => self.checks += row.calls,
+            "profile" => self.profiles += row.calls,
+            "health" | "baseline" | "insights" if row.last_data > self.last_health => {
+                self.last_health = row.last_data;
+                self.health_kind = match row.kind.as_str() {
+                    "baseline" => "Baseline",
+                    "insights" => "Changes",
+                    _ => "Readings",
+                };
+            }
+            _ => {}
+        }
+    }
+}
 #[derive(Default)]
 pub struct Report {
+    pub activity: BTreeMap<String, Activity>,
     pub selected: String,
     pub days: i64,
     pub daily: BTreeMap<i64, Totals>,
@@ -141,6 +169,10 @@ impl Report {
                 && v.agents.iter().any(|a| a.id() == row.key_id)
                 && KINDS.iter().any(|(k, _)| *k == row.kind)
             {
+                r.activity
+                    .entry(row.key_id.clone())
+                    .or_default()
+                    .observe(row);
                 r.daily.entry(row.day).or_default().add(row);
                 r.agents.entry(row.key_id.clone()).or_default().add(row);
                 r.tools.entry(row.kind.clone()).or_default().add(row);

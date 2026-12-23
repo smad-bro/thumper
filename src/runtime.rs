@@ -152,7 +152,7 @@ async fn route(req: &mut Request, env: &Env) -> Outcome<Response> {
     {
         return Err(Fault(429, "rate_limited"));
     }
-    let (config, revision) = if let Some(db) = &database {
+    let (mut config, revision) = if let Some(db) = &database {
         dashboard::config(db, &dashboard::password(env)?).await?
     } else {
         (dashboard::legacy(env)?, String::new())
@@ -176,7 +176,33 @@ async fn route(req: &mut Request, env: &Env) -> Outcome<Response> {
     }
     let start = Date::now().as_millis();
     let mut event = Event::new(url.path());
-    let res = api(req, &url, &config, agent.access, &mut event).await;
+    let setup = config
+        .setups
+        .iter()
+        .position(|s| s.agent.id() == agent.id());
+    if let Some(index) = setup {
+        // Discovery only until the owner saves the tested connection.
+        let rest = agent.kind == "REST";
+        if (rest && (!matches!(url.path(), "/healthz" | "/openapi.json") || url.query().is_some()))
+            || (!rest && !mcp)
+        {
+            return Err(Fault(403, "setup_incomplete"));
+        }
+        let response = api(req, &url, &config, agent.access, &mut event, true).await?;
+        if response.status_code() == 200 && (rest || event.listed) && !config.setups[index].verified
+        {
+            config.setups[index].verified = true;
+            dashboard::save(
+                database.as_ref().ok_or(CONFIG)?,
+                &dashboard::password(env)?,
+                &config,
+                &revision,
+            )
+            .await?;
+        }
+        return Ok(response);
+    }
+    let res = api(req, &url, &config, agent.access, &mut event, false).await;
     if let Some(db) = database
         && (mcp || url.path().starts_with("/v1/"))
     {
@@ -204,6 +230,7 @@ async fn api(
     config: &Vault,
     access: Access,
     event: &mut Event,
+    setup: bool,
 ) -> Outcome<Response> {
     if url.path() == "/mcp" || oauth::mcp_id(url.path()).is_some() {
         if req.method() != Method::Post {
@@ -235,6 +262,14 @@ async fn api(
             )?);
         };
         event.mcp(&input);
+        if setup
+            && !matches!(
+                input["method"].as_str(),
+                Some("initialize" | "notifications/initialized" | "ping" | "tools/list")
+            )
+        {
+            return Err(Fault(403, "setup_incomplete"));
+        }
         let message = match protocol::rpc(&input, access) {
             Action::Accepted => return Ok(Response::empty()?.with_status(202)),
             Action::Reply(v) => v,
@@ -251,6 +286,7 @@ async fn api(
                 Err(f) => protocol::tool_result(&id, &json!({"error":f.1}), true),
             },
         };
+        event.listed = input["method"] == "tools/list" && message["result"]["tools"].is_array();
         event.failed = message.get("error").is_some() || message["result"]["isError"] == true;
         return Ok(reply(200, message)?);
     }

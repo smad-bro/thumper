@@ -11,7 +11,7 @@ Keep the original secret for existing data. To recover from exposure, disable th
 - Limit each deployment to one owner. Use HTTPS. Login sessions expire after 30 minutes and are invalidated at sign-out. Owner forms check the origin, a session-bound CSRF value and the configuration revision. Google OAuth uses PKCE and a single-use state bound to the session.
 - Google dashboard sign-in is optional. To link it, use the setup password, select Enable Google sign-in and choose only your own account. The Worker binds a digest of the Google subject. A new Google account cannot claim the dashboard. To turn it off, open Google Health settings. This invalidates existing sessions. Disconnecting Google Health also removes the sign-in binding.
 - An operator provisioning a known personal Gmail owner can set the optional **OWNER_EMAIL** Worker secret before first sign-in. Use only your own exact Gmail address. The first login must have that Google-verified address, then the account identifier is pinned. Changing the secret cannot replace the pinned identity. Remove the secret if ownership changes. Never place an owner address in source control.
-- Use one key per agent. Issue replacements in **Add agent**, then revoke the old key in **Agents**. The limit is 32 connections including pending sign-ins. An agent key is independent of the owner cookie. Browser sign-in cannot authenticate MCP or REST.
+- Use one key per agent. Issue replacements in **Add agent**, then revoke the old key in **Agents**. The limit is 32 connections including unfinished setups. An agent key is independent of the owner cookie. Browser sign-in cannot authenticate MCP or REST.
 - The application retains key digests and approximate usage timestamps. Access tokens and observations are processed on demand. Leave request logging and tracing off. Keep client JSON, setup secrets, cookies, keys, callback URLs with codes and screenshots of credentials private.
 
 ## Optional terminal deployment
@@ -20,6 +20,12 @@ Keep the original secret for existing data. To recover from exposure, disable th
 - To revoke a key, remove its line and redeploy with `update`. To disable all access quickly, disable the Worker route and revoke the app in [Google connections](https://myaccount.google.com/connections).
 - If a Google grant leaks, revoke it at Google, reauthorize locally and update the Worker. Remove old copies and check deployment history before rolling back. Revoke a deployment API token after use.
 - Protect downloaded JSON, grant files, agent keys and any backups with an OS secret manager or equivalent controls. Keep these files outside the repository. Do not enable request logging or tracing that could capture credentials, dates or responses.
+
+## Verify before saving
+
+A new dashboard connection stays separate from saved agents for up to 30 minutes. The Worker accepts MCP setup messages and tool discovery, or authenticated REST checks at `/healthz` and `/openapi.json`. It blocks data requests even after a successful check. Only successful tool listing or a REST check records verification for that specific draft. A new OAuth authorization resets its verification. This demonstrates that a client holds the credential, without proving the identity of the application.
+
+Only the signed-in owner can save a verified connection. Save and cancel require the session’s CSRF token and use a conditional write against the latest encrypted configuration. Canceling, expiring or disconnecting invalidates unfinished setups. Previously saved agents keep their existing grants.
 
 ## Agent OAuth
 

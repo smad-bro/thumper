@@ -185,6 +185,9 @@ struct Tokens {
     refresh_until: i64,
 }
 impl Grant {
+    pub fn needs_login(&self, now: i64) -> bool {
+        self.active.as_ref().is_some_and(|t| t.refresh_until <= now)
+    }
     pub fn status(&self, now: i64) -> &'static str {
         match &self.active {
             None => "Awaiting sign-in",
@@ -238,8 +241,7 @@ impl Request {
             .strip_prefix(&format!("{origin}/mcp/"))
             .filter(|s| valid_id(s))?;
         let a = v
-            .agents
-            .iter()
+            .connections()
             .find(|a| a.id() == id && a.oauth.is_some())?;
         if !callback(&a.kind, redirect) {
             return None;
@@ -274,7 +276,7 @@ impl Request {
         if self.code.expires <= now || !v.linked() {
             return None;
         }
-        let agent = v.agents.iter_mut().find(|a| a.id() == self.id)?;
+        let agent = v.connections_mut().find(|a| a.id() == self.id)?;
         let mut dest = Url::parse(&self.code.redirect).ok()?;
         if let Some(s) = self.state {
             dest.query_pairs_mut().append_pair("state", &s);
@@ -344,41 +346,45 @@ pub fn exchange(
         return None;
     }
     let client = authenticate(key, origin, auth, f)?;
-    let mut grants = v.agents.iter_mut().filter_map(|a| a.oauth.as_mut());
-    let (grant, resource, scope, until) = match f.get("grant_type")?.as_str() {
-        "authorization_code" => {
-            let hash = digest(f.get("code")?);
-            let g = grants.find(|g| g.pending.as_ref().is_some_and(|c| same(&hash, &c.hash)))?;
-            let c = g.pending.as_ref()?;
-            let verifier = f.get("code_verifier")?;
-            if c.expires <= now
-                || !same(&client, &c.client)
-                || f.get("redirect_uri").is_some_and(|r| r != &c.redirect)
-                || !(43..=128).contains(&verifier.len())
-                || !verifier
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b))
-                || !same(&digest(verifier), &c.challenge)
-            {
-                return None;
+    let (grant, resource, scope, until) = {
+        let mut grants = v.connections_mut().filter_map(|a| a.oauth.as_mut());
+        match f.get("grant_type")?.as_str() {
+            "authorization_code" => {
+                let hash = digest(f.get("code")?);
+                let g =
+                    grants.find(|g| g.pending.as_ref().is_some_and(|c| same(&hash, &c.hash)))?;
+                let c = g.pending.as_ref()?;
+                let verifier = f.get("code_verifier")?;
+                if c.expires <= now
+                    || !same(&client, &c.client)
+                    || f.get("redirect_uri").is_some_and(|r| r != &c.redirect)
+                    || !(43..=128).contains(&verifier.len())
+                    || !verifier
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b))
+                    || !same(&digest(verifier), &c.challenge)
+                {
+                    return None;
+                }
+                let resource = c.resource.clone();
+                let scope = c.scope.clone();
+                (g, resource, scope, now + REFRESH_TTL)
             }
-            let resource = c.resource.clone();
-            let scope = c.scope.clone();
-            (g, resource, scope, now + REFRESH_TTL)
-        }
-        "refresh_token" => {
-            let hash = digest(f.get("refresh_token")?);
-            let g = grants.find(|g| g.active.as_ref().is_some_and(|t| same(&hash, &t.refresh)))?;
-            let t = g.active.as_ref()?;
-            if t.refresh_until <= now || !same(&client, &t.client) {
-                return None;
+            "refresh_token" => {
+                let hash = digest(f.get("refresh_token")?);
+                let g =
+                    grants.find(|g| g.active.as_ref().is_some_and(|t| same(&hash, &t.refresh)))?;
+                let t = g.active.as_ref()?;
+                if t.refresh_until <= now || !same(&client, &t.client) {
+                    return None;
+                }
+                let resource = t.resource.clone();
+                let scope = t.scope.clone();
+                let until = t.refresh_until;
+                (g, resource, scope, until)
             }
-            let resource = t.resource.clone();
-            let scope = t.scope.clone();
-            let until = t.refresh_until;
-            (g, resource, scope, until)
+            _ => return None,
         }
-        _ => return None,
     };
     if f.get("resource").is_some_and(|r| r != &resource)
         || f.get("scope").is_some_and(|s| {
@@ -405,6 +411,22 @@ pub fn exchange(
         access_until: now + ttl,
         refresh_until: until,
     });
+    // A new authorization replaces the previous client. It must prove
+    // discovery again before an unfinished setup may be saved.
+    if f["grant_type"] == "authorization_code" {
+        let hash = digest(&access);
+        for setup in &mut v.setups {
+            if setup
+                .agent
+                .oauth
+                .as_ref()
+                .and_then(|g| g.active.as_ref())
+                .is_some_and(|t| t.access == hash)
+            {
+                setup.verified = false;
+            }
+        }
+    }
     Some(response)
 }
 
@@ -418,7 +440,7 @@ pub fn authorize<'a>(v: &'a Vault, header: &str, resource: &str, now: i64) -> Op
         return None;
     }
     let hash = digest(bearer(header)?);
-    v.agents.iter().find(|a| {
+    v.connections().find(|a| {
         a.oauth
             .as_ref()
             .and_then(|g| g.active.as_ref())

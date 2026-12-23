@@ -1,4 +1,5 @@
 mod connect;
+mod overview;
 mod profile;
 mod reports;
 use crate::sharing::Access;
@@ -18,6 +19,7 @@ pub struct Screen<'a> {
 }
 fn icon(name: &str) -> Markup {
     let d = match name {
+        "alert" => "M12 8V12M12 16h0M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0",
         "external" => "M5 19 19 5M6 5H19V18",
         "reports" => "M4 20V10M12 20V4M20 20V13",
         "back" => "M19 12H5M12 5L5 12L12 19",
@@ -55,62 +57,36 @@ fn shell(title: &str, owner: Option<&Screen>, content: Markup) -> String {
  }}
  }} }.into_string()
 }
-// Each branch ends at one key. A hollow terminal means it has never made a request.
-// On the signed-out view the wave is decorative and receives no configuration.
-fn flow(s: Option<&Screen>) -> Markup {
-    let keys = s.map_or(3, |s| s.v.agents.len());
-    let count = keys;
-    let radius = if count > 16 {
-        2
-    } else if count > 8 {
-        4
-    } else {
-        7
-    };
-    let depth = if count > 8 { 3 } else { 17 };
-    let colors = ["#c2fb48", "#40e4cb", "#82a9ff"];
+// The decorative three-branch motif is reserved for sign-in and setup.
+fn flow() -> Markup {
     html! {
     svg class="flow" viewBox="0 0 490 300" aria-hidden="true" fill="none" stroke-linecap="round" {
-    defs{
-    @for (i,color) in colors.iter().enumerate(){
-    linearGradient id=(format!("tone{i}")) x1="0%" y1="0%" x2="100%" y2="0%"{
-    stop offset="0%" stop-color="#dbff9d"{}
-    stop offset="45%" stop-color=(color){}
-    stop offset="100%" stop-color=(color){}
-    }
-    }
-    }
-    @for i in 0..count{
-    @let active=s.is_none_or(|s|s.v.agents.get(i).is_some_and(|a|s.used.contains_key(a.id())));
-    @let shade=if active{colors[i%3]}else{"#767f99"};
-    @let route=if active{format!("url(#tone{})",i%3)}else{shade.into()};
-    @let drift=if count==1{0}else{(i as i32*206)/(count as i32-1)-103};
-    @let end=150+drift;
-    @let path=|j:i32|{
-    let crest=if count==1{47}else{128+drift*8/10};
-    let valley=if count==1{249}else{197+drift*3/5};
-    format!("M28 150 C110 150 115 {} 193 {} S280 {} 329 {} S394 {end} 465 {end}",crest+j*5,crest+j*5,valley-j*4,valley-j*4)
-    };
-    @if count<=8 {
-    @for j in 1..=depth{
-    path d=(path(j)) stroke=(route) opacity=((if active{0.56}else{0.2})*(1.-j as f32/18.)) stroke-width="1"{}
-    }
-    }
-    @if active{
-    @for (width,alpha) in [(18,".045"),(9,".09"),(5,".15")]{
-    path d=(path(0)) stroke=(route) opacity=(alpha) stroke-width=(width){}
-    }
-    }
-    path d=(path(0)) stroke=(route) stroke-width=(if count>12{1}else{2}) stroke-dasharray=[(!active).then_some("4 6")]{}
-    @if keys>0{
-    circle cx="465" cy=(end) r=(radius) stroke=(shade) stroke-width="2" fill=(if active{shade}else{"black"}){}
-    @if active && count<=8 {circle cx="465" cy=(end) r="14" stroke=(shade) opacity=".32"{}}
-    }
-    }
-    circle cx="28" cy="150" r="25" fill="#101609" stroke="#749736"{}
-    path stroke="#c2fb48" stroke-width="2.5" stroke-linejoin="round" d="M13 150H20L25 138 31 162 36 150H43"{}
-    }
-    }
+        @for (i,color) in ["#c2fb48","#40e4cb","#82a9ff"].iter().enumerate(){
+            @let drift=i as i32*103-103;
+            @let end=150+drift;
+            @let path=|j:i32|{
+                let crest=128+drift*8/10;
+                let valley=197+drift*3/5;
+                format!("M28 150 C110 150 115 {} 193 {} S280 {} 329 {} S394 {end} 465 {end}",crest+j*5,crest+j*5,valley-j*4,valley-j*4)
+            };
+            defs{linearGradient id=(format!("tone{i}")) x1="0%" y1="0%" x2="100%" y2="0%"{
+                stop offset="0%" stop-color="#dbff9d"{}
+                stop offset="45%" stop-color=(color){}
+                stop offset="100%" stop-color=(color){}
+            }}
+            @let route=format!("url(#tone{i})");
+            @for j in 1..=17{
+                path d=(path(j)) stroke=(route) opacity=(0.56*(1.-j as f32/18.)) stroke-width="1"{}
+            }
+            @for (width,alpha) in [(18,".045"),(9,".09"),(5,".15"),(2,"1")]{
+                path d=(path(0)) stroke=(route) opacity=(alpha) stroke-width=(width){}
+            }
+            circle cx="465" cy=(end) r="7" stroke=(color) stroke-width="2" fill=(color){}
+            circle cx="465" cy=(end) r="14" stroke=(color) opacity=".32"{}
+        }
+        circle cx="28" cy="150" r="25" fill="#101609" stroke="#749736"{}
+        path stroke="#c2fb48" stroke-width="2.5" stroke-linejoin="round" d="M13 150H20L25 138 31 162 36 150H43"{}
+    }}
 }
 pub fn login(wrong: bool, google: bool) -> String {
     let password = html! {
@@ -124,7 +100,7 @@ pub fn login(wrong: bool, google: bool) -> String {
     shell(
         "Sign in",
         None,
-        html! {div class="gate"{(flow(None)) section{
+        html! {div class="gate"{(flow()) section{
         h1{"Your dashboard"}p{"Manage which agents can read your Google Health data."}
         @if google{
         form method="post" action="/setup/sign-in"{
@@ -166,6 +142,12 @@ pub fn problem(code: &str) -> String {
         }
         "empty_access" => {
             "Choose personal context or at least one health option and category before connecting an agent."
+        }
+        "agent_setup" => {
+            "This setup expired, was canceled or has not passed the test. Open Agents to resume or start again."
+        }
+        "agent_limit" => {
+            "All 32 connections are in use. Cancel an unfinished setup or revoke an agent to make room."
         }
         "agent_request" => {
             "This OAuth request does not match a connection. Use the full URL shown in Agents and select OAuth with automatic registration."
@@ -237,26 +219,34 @@ impl Screen<'_> {
         @else if let Some(at)=v.checked{small{"Verified "(when(at,v.offset))" · "(zone(v.offset))}}
         }
     }
-    fn agents(&self, compact: bool) -> Markup {
+    fn agents(&self) -> Markup {
         html! {
-            @if self.v.agents.is_empty(){p{"Add an agent to choose what it can read."}}
-            @for a in self.v.agents.iter().take(if compact{4}else{MAX_KEYS}){
+            @if self.v.agents.is_empty() && self.v.setups.is_empty(){p{"Add an agent to choose what it can read."}}
+            @for a in self.v.agents.iter().take(MAX_KEYS){
                 a class="agent-link" href=(format!("/agents/{}",a.id())){
                     span class="glyph" data-used=[self.used.contains_key(a.id()).then_some("yes")]{(connect::mark(&a.kind))}
                     span class="name"{strong{(a.name)}
                     small{@if let Some(grant)=&a.oauth{(grant.status(timestamp())) " · "}@if let Some(at)=self.used.get(a.id()){"Last used "(when(*at,self.v.offset))}@else{"No requests yet"}}
-                    @if !compact{small{(profile::summary(a.access))}}}
+                    small{(profile::summary(a.access))}}
                     (icon("arrow"))
                 }
             }
-            @if compact && self.v.agents.len()>4{a class="button done" href="/agents"{"All agents"(icon("arrow"))}}
+
         }
     }
     fn add_key(&self) -> Markup {
-        html! {@if self.v.agents.len()<MAX_KEYS{a class="button primary" href="/agents/new"{(icon("add"))"Add agent"}}}
+        html! {@if !self.v.at_capacity(){a class="button primary" href="/agents/new"{(icon("add"))"Add agent"}}
+        @else{small{"All "(MAX_KEYS)" slots in use"}}}
     }
 }
-pub fn agent_page(s: &Screen, a: &crate::vault::Agent, saved: bool) -> String {
+pub fn setup_page(s: &Screen, setup: &crate::vault::Setup, test: bool) -> String {
+    shell(
+        "Connect agent",
+        Some(s),
+        connect::setup(s, setup, None, test),
+    )
+}
+pub fn agent_page(s: &Screen, a: &crate::vault::Agent, saved: bool, connected: bool) -> String {
     let v = s.v;
     shell(
         "Agent access",
@@ -265,6 +255,7 @@ pub fn agent_page(s: &Screen, a: &crate::vault::Agent, saved: bool) -> String {
             div class="agent-view"{
                 a class="back" href="/agents"{(icon("back"))"Agents"}
                 h1 class="app-title"{(connect::mark(&a.kind)) span{(a.name)}}
+                @if connected{p class="success" role="status"{"Connection verified. Agent saved."}}
                 div class="split"{
                     section{
                         h2{"Access"}
@@ -407,26 +398,21 @@ fn google(s: &Screen) -> Markup {
 fn external(text: &str, url: &str) -> Markup {
     html! {a href=(url) target="_blank" rel="noopener noreferrer"{(text)(icon("external"))}}
 }
-pub fn dashboard(s: Screen) -> String {
+pub fn dashboard(s: Screen, days: i64, report: Option<&crate::reports::Report>) -> String {
     let v = s.v;
     let url = format!("{}/mcp", s.origin);
     let rest = format!("{}/v1/summary?days=7", s.origin);
-    let used = v
-        .agents
-        .iter()
-        .filter(|a| s.used.contains_key(a.id()))
-        .count();
     let (title, body) = match s.view {
         "/google" => (
             "Google Health",
             html! {section class="narrow"{(google(&s))}},
         ),
-        "/issued" if let (Some(token), Some(a)) = (s.issued, v.agents.last()) => {
-            ("Connect agent", connect::issued(a, s.origin, token))
+        "/issued" if let (Some(token), Some(a)) = (s.issued, v.setups.last()) => {
+            ("Connect agent", connect::setup(&s, a, Some(token), false))
         }
         _ if !v.linked() => (
             "Get started",
-            html! {div class="gate"{(flow(None))section{
+            html! {div class="gate"{(flow())section{
             h1{"Connect Google Health"}p{"Link your Fitbit data, then choose what each agent can read."}
             a class="button primary" href="/google"{"Set up Google Health"(icon("arrow"))}
             p{small{"You’ll need your Google account and a Google Cloud project."}}
@@ -439,7 +425,8 @@ pub fn dashboard(s: Screen) -> String {
             html! {section class="narrow"{
                 div class="section-head"{h1{"Agents"}(s.add_key())}
                 p{"Select an agent to manage access or view usage."}
-                (s.agents(false))
+                (connect::in_progress(&s))
+                (s.agents())
                 details class="ledger"{
                     summary{"Connection URLs"}
                     (copy("url","MCP URL",&url))(copy("rest","REST summary URL",&rest))
@@ -447,30 +434,7 @@ pub fn dashboard(s: Screen) -> String {
                 }
             }},
         ),
-        _ => (
-            "Overview",
-            html! {div class="overview"{
-                section class="signal"{
-                    h1{"Overview"}
-                    div class="tally"{span{(used)}@if used==1{"agent with activity"}@else{"agents with activity"}}
-                    @if v.agents.is_empty(){div class="no-keys"{(icon("pulse"))span{"Connect an agent to see activity here."}}}
-                    @else{(flow(Some(&s)))}
-                    div class="quick-links"{
-                        a class="button" href="/reports"{(icon("reports"))"Usage"}
-                        a class="button" href="/reports/updates"{(icon("refresh"))"Latest readings"}
-                    }
-                }
-                section class="directory"{
-                    a class="health-link" data-failed=[v.failed.then_some("yes")] href="/google"{
-                        span{strong{"Google Health"}small{
-                        @if v.failed{"Check failed"}@else if let Some(at)=v.checked{"Verified "(when(at,v.offset))}@else{"Connected"}
-                        }}(icon("arrow"))
-                    }
-                    div class="row"{h2{"Agents"}(s.add_key())}
-                    div{(s.agents(true))}
-                }
-            }},
-        ),
+        _ => ("Overview", overview::page(&s, days, report)),
     };
     shell(title, Some(&s), body)
 }
@@ -490,6 +454,7 @@ fn timestamp() -> i64 {
 
 pub fn consent(
     a: &crate::vault::Agent,
+    in_setup: bool,
     csrf: &str,
     revision: &str,
     review: &str,
@@ -501,7 +466,11 @@ pub fn consent(
         html! {
             section class="narrow approval"{
                 h1 class="app-title"{(connect::mark(&a.kind)) span{"Allow "(a.name)"?"}}
-                p{"This connection can read the following for up to 30 days."}
+                @if in_setup {
+                    p{"After approval, return to Thumper to test and save. Only then can this agent read the following for up to 30 days."}
+                } @else {
+                    p{"This connection can read the following for up to 30 days."}
+                }
                 strong{(profile::summary(a.access))}
                 (profile::guide())
                 @if a.kind=="ChatGPT" {p{"This plugin can also be used by Dots and other apps on your ChatGPT account."}}
@@ -564,18 +533,24 @@ mod tests {
             refresh: "refresh-private".into(),
             ..Vault::default()
         };
-        let key = v.issue("<x-test>", "MCP", 0, Access::readings()).unwrap();
+        let key = v
+            .begin_setup("<x-test>", "MCP", 0, Access::readings())
+            .unwrap();
         let draw = |view, issued| {
-            dashboard(Screen {
-                v: &v,
-                view,
-                issued,
-                has_login: false,
-                origin: "https://demo.example",
-                csrf: "session",
-                revision: "rev",
-                used: &BTreeMap::new(),
-            })
+            dashboard(
+                Screen {
+                    v: &v,
+                    view,
+                    issued,
+                    has_login: false,
+                    origin: "https://demo.example",
+                    csrf: "session",
+                    revision: "rev",
+                    used: &BTreeMap::new(),
+                },
+                7,
+                None,
+            )
         };
         let reveal = draw("/issued", Some(&key));
         assert!(reveal.contains(&key) && reveal.contains("https://demo.example/mcp"));

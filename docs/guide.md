@@ -4,9 +4,17 @@
 
 ## Open an agent
 
-Go to **Agents → Add agent**. Review **What this agent can read**, then select **Open**. You can give the connection a custom name.
+Go to **Agents → Add agent**. Review **What this agent can read** and optionally give the connection a name. Choose an app to see its setup page in Thumper.
 
 ![Thumper chooser with seven OAuth options, app launchers and manual setup](agents.png)
+
+1. Keep the setup page open. Use its button to launch your app or follow the manual instructions. For key-based apps, copy the one-time key before leaving.
+2. Ask the app to **“List Thumper’s tools without reading my data.”** With daily readings enabled, look for `get_health`. For REST, send an authenticated `GET /healthz` from the tool.
+3. Return to Thumper and choose **Test connection**. Thumper checks for a successful tool list or REST check from this connection. Review the permissions, then choose **Save agent** to enable access.
+
+![Example Claude and Duet setup with the app launch, access summary and connection test](connect.png)
+
+**Interrupted setup?** Go to **Agents → Finish setup** within 30 minutes. You can resume or cancel. A lost key cannot be displayed again. Cancel that setup and start a new one. If the test is still waiting, refresh the tool list in the app and retry. The test checks the connection without reading your profile or health data.
 
 ### Sign in with Thumper
 
@@ -19,7 +27,7 @@ Use the **full MCP URL** shown in Thumper, including the connection ID. Choose *
 | [Codex](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) | In Settings → MCP servers, add a Streamable HTTP server named Thumper with the copied URL. Select Authenticate. |
 | [Gemini](https://support.google.com/gemini/answer/17209137) | In Connected Apps → Custom apps, add Thumper with the copied URL. Google limits availability by account and region. |
 | [Hermes Agent](https://hermesagent.com/docs/reference/mcp-config-reference) or [OpenBot](https://github.com/openbot-hub/openbot/blob/main/packages/contracts/src/mcp-install-links.ts) | Confirm the prefilled server, then sign in. The installer receives only the server address and public settings. |
-| [Grok Bot](https://docs.grok.com/grok-bot/deep-links) | The button opens an optional unsent draft for your primary bot. Under Connect apps, add a custom MCP connector and paste the copied URL. |
+| [Grok Bot](https://docs.grok.com/grok-bot/mcp) | The [button](https://docs.grok.com/grok-bot/deep-links) opens an optional unsent draft for your primary bot. Under Connect apps, add a custom MCP connector and paste the copied URL. |
 
 **Shared connections** use the same permissions and usage report. ChatGPT plugins can also be available to Dots, ChatGPT Work and Codex. Claude web connectors may be available to Duet. Thumper cannot separate requests that use the same credentials. Use the separate Codex entry for a dedicated local MCP connection. Account and workspace policies may restrict custom connectors.
 
@@ -69,13 +77,15 @@ To stop all access for an agent, choose **Revoke access** or **Revoke key**. Thi
 
 ## Reports
 
+**Overview** puts agents that received readings or comparisons first, ordered by the most recent return. **Checks only** means the agent only made connection requests in the selected period. Select a chart point for completed, partial and failed counts. The 7-day view shows daily totals. The 30-day view groups five days per point. These views use existing counters and make no requests to Google.
+
 **Usage** shows 7 or 30 days of requests. Select an agent to filter the chart. Expand a tool for the last request, errors, partial results and MCP or REST counts. **Download CSV** exports daily totals for the current selection.
 
 ![Sample seven-day report with 65 requests grouped by agent and tool](reports.png)
 
 One authenticated API request counts once, even if it covers multiple metrics. Tool discovery counts as a connection check. Completed requests can return no records. A partial result means some requested data was unavailable. The average time measures Worker processing, excluding report updates and the network trip to the client.
 
-Totals start when reporting is deployed. They exclude failed authentication and expire after 30 calendar days. The approximate last successful use of an active key remains visible until you revoke it.
+Totals start when reporting is deployed. They exclude tests before saving and failed authentication and expire after 30 calendar days. The approximate last successful use of an active key remains visible until you revoke it.
 
 **Data updates** shows the last Google verification, profile edit, agent request and time wearable data was returned to agents. **Check now** queries the last seven days for each metric. Only you see those results. A record date can differ from the tracker’s sync time.
 
@@ -94,7 +104,7 @@ Open your Worker’s **Settings** and add `SETUP_PASSWORD` as a secret, then dep
 - **Expired page** — Reopen your Worker and restart the connection. Dashboard sessions last 30 minutes. A pending Google authorization lasts 10 minutes.
 - **Expired access** — Open **Health → Renew Google Health** and use the same account. [Testing access lasts seven days](https://developers.google.com/health/setup#token_behavior_during_testing). Review [Google’s verification guide](https://developers.google.com/health/app-verification) before changing the publishing status.
 
-**Test connection** checks the Google Health identity without requesting measurements. To switch accounts, disconnect first. Disconnecting removes the profile, keys and usage totals. To replace only the web client, save it under **Health** for the next renewal.
+On the **Health** page, **Test connection** checks the Google Health identity without requesting measurements. To switch accounts, disconnect first. Disconnecting removes the profile, keys and usage totals. To replace only the web client, save it under **Health** for the next renewal.
 
 ### Signing in again
 
@@ -115,7 +125,7 @@ OAuth apps use `POST /mcp/{connection-id}` on your own HTTPS Worker. The initial
 
 For API keys, put the key in the client’s secure bearer field or use a protected `Authorization: Bearer <key>` header. Never put the key in a URL.
 
-For MCP with an API key, choose **Streamable HTTP** and use `POST /mcp`. For REST, authenticated `GET /openapi.json` lists the routes available to the key. Tool discovery returns descriptions without reading health or profile data.
+When adding an agent through the dashboard, verify the connection and save it before requesting any data. For MCP with an API key, choose **Streamable HTTP** and use `POST /mcp`. For REST, authenticated `GET /openapi.json` lists the routes available to the key. Tool discovery returns descriptions without reading health or profile data.
 
 | MCP tool | REST example | Result |
 | --- | --- | --- |

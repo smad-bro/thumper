@@ -41,6 +41,21 @@ impl Agent {
         self.digest.get(..16).unwrap_or("")
     }
 }
+pub const SETUP_TTL: i64 = 30 * 60;
+
+/// Drafts are separate from saved agents so old Workers and dashboard
+/// features cannot treat an unfinished connection as a live credential.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Setup {
+    pub agent: Agent,
+    pub verified: bool,
+}
+impl Setup {
+    pub fn expires(&self) -> i64 {
+        self.agent.created.saturating_add(SETUP_TTL)
+    }
+}
+
 #[derive(Serialize, Deserialize, Default, Clone)]
 pub struct Vault {
     pub client: Client,
@@ -53,6 +68,8 @@ pub struct Vault {
     // Pre-permission Workers must fail closed if an operator rolls back.
     #[serde(rename = "scoped_agents", alias = "agents")]
     pub agents: Vec<Agent>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub setups: Vec<Setup>,
     pub offset: i32,
     pub granted: Vec<String>,
     pub expires: Option<i64>,
@@ -163,6 +180,57 @@ impl Client {
     }
 }
 impl Vault {
+    pub fn connections(&self) -> impl Iterator<Item = &Agent> {
+        self.agents
+            .iter()
+            .chain(self.setups.iter().map(|s| &s.agent))
+    }
+    pub fn connections_mut(&mut self) -> impl Iterator<Item = &mut Agent> {
+        self.agents
+            .iter_mut()
+            .chain(self.setups.iter_mut().map(|s| &mut s.agent))
+    }
+    pub fn expire_setups(&mut self, at: i64) {
+        self.setups.retain(|s| s.expires() > at);
+    }
+    pub fn at_capacity(&self) -> bool {
+        self.agents.len() + self.setups.len() >= MAX_KEYS
+    }
+    pub fn begin_setup(
+        &mut self,
+        name: &str,
+        kind: &str,
+        now: i64,
+        access: Access,
+    ) -> Option<String> {
+        self.expire_setups(now);
+        let token = if crate::agents::find(kind)?.group == crate::agents::Group::OAuth {
+            self.prepare(name, kind, now, access, random()?.get(..16)?)?;
+            String::new()
+        } else {
+            self.issue(name, kind, now, access)?
+        };
+        let agent = self.agents.pop()?;
+        self.setups.push(Setup {
+            agent,
+            verified: false,
+        });
+        Some(token)
+    }
+    pub fn finish_setup(&mut self, id: &str, save: bool, at: i64) -> Option<()> {
+        self.expire_setups(at);
+        let index = self.setups.iter().position(|s| s.agent.id() == id)?;
+        if save && (!self.linked() || !self.setups[index].verified || self.agents.len() >= MAX_KEYS)
+        {
+            return None;
+        }
+        let setup = self.setups.remove(index);
+        if save {
+            self.agents.push(setup.agent)
+        }
+        Some(())
+    }
+
     pub fn renewal_client(&self) -> Option<&Client> {
         self.renewal.as_ref().or(self.web.then_some(&self.client))
     }
@@ -175,8 +243,7 @@ impl Vault {
             return None;
         }
         let hash = digest(key);
-        self.agents
-            .iter()
+        self.connections()
             .find(|k| k.oauth.is_none() && bool::from(k.digest.as_bytes().ct_eq(hash.as_bytes())))
     }
     pub fn issue(&mut self, name: &str, kind: &str, now: i64, access: Access) -> Option<String> {
@@ -226,8 +293,8 @@ impl Vault {
             || agent.name.is_empty()
             || agent.name.chars().count() > 48
             || agent.name.chars().any(char::is_control)
-            || self.agents.len() >= MAX_KEYS
-            || self.agents.iter().any(|a| a.id() == agent.id())
+            || self.at_capacity()
+            || self.connections().any(|a| a.id() == agent.id())
         {
             return None;
         }

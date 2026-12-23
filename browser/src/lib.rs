@@ -91,6 +91,9 @@ pub fn boot() -> Result<(), JsValue> {
         form.add_event_listener_with_callback("submit", handler.as_ref().unchecked_ref())?;
         handler.forget();
     }
+    if let Some(test) = doc.get_element_by_id("test-connection") {
+        bind_test(test, &doc, &window)?;
+    }
     let clipboard = window.navigator().clipboard();
     if clipboard.is_null() || clipboard.is_undefined() {
         return Ok(());
@@ -114,6 +117,15 @@ pub fn boot() -> Result<(), JsValue> {
         let w = window.clone();
         let handler = Closure::<dyn FnMut()>::new(move || {
             let muse = control.has_attribute("data-muse");
+            let target = control.get_attribute("data-open");
+            let app = control.get_attribute("data-app").unwrap_or_default();
+            if let Some(url) = &target
+                && control.has_attribute("data-open-only")
+            {
+                let _ =
+                    w.open_with_url_and_target_and_features(url, "_blank", "noopener,noreferrer");
+                return;
+            }
             if muse && control.has_attribute("data-open-only") {
                 let _ = w.open_with_url_and_target_and_features(
                     "https://muse.ai/",
@@ -152,6 +164,19 @@ pub fn boot() -> Result<(), JsValue> {
                     (false, true, _) => "Copy the message below manually",
                     (false, _, _) => "Copy manually",
                 });
+                if let Some(url) = target {
+                    if ok {
+                        let _ = btn.set_attribute("data-open-only", "");
+                        btn.set_text_content(Some(&format!("Open {app}")));
+                        let _ = window.open_with_url_and_target_and_features(
+                            &url,
+                            "_blank",
+                            "noopener,noreferrer",
+                        );
+                    } else {
+                        btn.set_text_content(Some("Copy the URL manually"));
+                    }
+                }
                 if ok
                     && (muse || secret)
                     && let Ok(Some(opener)) = doc.query_selector("button[data-muse]")
@@ -189,9 +214,8 @@ fn bind_picker(
         form.add_event_listener_with_callback("input", clear.as_ref().unchecked_ref())?;
         clear.forget();
     }
-    let w = window.clone();
     let submit = Closure::<dyn FnMut(web_sys::SubmitEvent)>::new(move |e: web_sys::SubmitEvent| {
-        let Some(button) = e.submitter() else {
+        let Some(_) = e.submitter() else {
             e.prevent_default();
             return;
         };
@@ -214,50 +238,6 @@ fn bind_picker(
             return;
         }
         let _ = chooser.set_attribute("aria-busy", "true");
-        let Some(dest) = button.get_attribute("data-launch") else {
-            return;
-        };
-        let target = w.clone();
-        let launch = move || {
-            let _ = target.open_with_url_and_target_and_features(
-                &dest,
-                "_blank",
-                "noopener,noreferrer",
-            );
-        };
-        let Some(text) = button.get_attribute("data-setup") else {
-            launch();
-            return;
-        };
-        // Never send the user to a chat with stale clipboard contents if copying
-        // fails. The response also contains a manual link and setup instructions.
-        let clipboard = w.navigator().clipboard();
-        if clipboard.is_undefined() || clipboard.is_null() {
-            return;
-        }
-        let Some(kind) = button.get_attribute("value") else {
-            return;
-        };
-        let Ok(Some(selected)) = chooser.query_selector("#chosen-app") else {
-            return;
-        };
-        e.prevent_default();
-        let task = clipboard.write_text(&text);
-        let form = chooser.clone();
-        spawn_local(async move {
-            let copied = JsFuture::from(task).await.is_ok();
-            // A native submit doesn't serialize a clicked button. Include its kind
-            // only while building this POST. Re-entering submit events is unreliable.
-            let _ = selected.set_attribute("value", &kind);
-            let _ = selected.set_attribute("name", "kind");
-            let posted = form.submit().is_ok();
-            let _ = selected.remove_attribute("name");
-            if posted && copied {
-                launch();
-            } else if !posted {
-                let _ = form.remove_attribute("aria-busy");
-            }
-        });
     });
     form.add_event_listener_with_callback("submit", submit.as_ref().unchecked_ref())?;
     submit.forget();
@@ -266,6 +246,75 @@ fn bind_picker(
     });
     window.add_event_listener_with_callback("pageshow", reset.as_ref().unchecked_ref())?;
     reset.forget();
+    Ok(())
+}
+
+// Test against a server-observed discovery. The browser cannot mark
+// a draft verified, and neither credentials nor agent data enter this request.
+fn bind_test(
+    test: web_sys::Element,
+    doc: &web_sys::Document,
+    window: &web_sys::Window,
+) -> Result<(), JsValue> {
+    let Some(status) = doc.get_element_by_id("test-state") else {
+        return Ok(());
+    };
+    let Some(save) = doc.get_element_by_id("save-agent") else {
+        return Ok(());
+    };
+    let Some(url) = test.get_attribute("data-status") else {
+        return Ok(());
+    };
+    let w = window.clone();
+    let action = test.clone();
+    let handler = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+        e.prevent_default();
+        if action.has_attribute("aria-busy") {
+            return;
+        }
+        let _ = action.set_attribute("aria-busy", "true");
+        status.set_text_content(Some("Checking for a request…"));
+        let task = w.fetch_with_str(&url);
+        let (status, save, action) = (status.clone(), save.clone(), action.clone());
+        spawn_local(async move {
+            let checked = async {
+                let response = JsFuture::from(task)
+                    .await?
+                    .dyn_into::<web_sys::Response>()?;
+                if response.status() == 410 {
+                    return Ok::<_, JsValue>("expired".to_string());
+                }
+                let text = JsFuture::from(response.text()?).await?;
+                Ok(text.as_string().unwrap_or_default())
+            }
+            .await;
+            let _ = action.remove_attribute("aria-busy");
+            match checked.as_deref() {
+                Ok("verified") => {
+                    let _ = status.set_attribute("data-ready", "");
+                    status.set_text_content(Some("Connection verified. Ready to save."));
+                    let _ = action.set_attribute("hidden", "");
+                    let _ = save.remove_attribute("hidden");
+                    if let Ok(Some(button)) = save.query_selector("button")
+                        && let Some(b) = button.dyn_ref::<HtmlElement>()
+                    {
+                        let _ = b.focus();
+                    }
+                }
+                Ok("waiting") => {
+                    status.set_text_content(status.get_attribute("data-retry").as_deref())
+                }
+                Ok("expired") => {
+                    status.set_text_content(Some("Setup expired. Start again from Agents."))
+                }
+                _ => status.set_text_content(Some(
+                    "Couldn’t check. Confirm you’re signed in, then retry.",
+                )),
+            }
+        });
+    });
+    test.add_event_listener_with_callback("click", handler.as_ref().unchecked_ref())?;
+    handler.forget();
     Ok(())
 }
 

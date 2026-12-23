@@ -17,48 +17,26 @@ pub(super) fn mark(kind: &str) -> Markup {
     }
 }
 
-fn picker_row(app: &App, url: &str, input_id: &str) -> Markup {
-    let linked = format!("{url}/{input_id}");
-    let url = if app.group == Group::OAuth {
-        &linked
-    } else {
-        url
-    };
-    let dest = launch(app, url, input_id);
-    let label = app.label();
-    let copy_text = match app.name {
-        "Muse" => Some(muse_prompt(url)),
-        "OpenBot" | "Hermes Agent" => None,
-        _ if matches!(app.group, Group::Web | Group::OAuth) => Some(url.to_owned()),
-        _ => None,
-    };
+fn picker_row(app: &App) -> Markup {
     html! {
-        button class="pick" type="submit" name="kind" value=(app.name)
-          data-launch=[dest.as_deref()] data-setup=[copy_text.as_deref()] {
+        button class="pick" type="submit" name="kind" value=(app.name){
             span class="glyph"{(mark(app.name))}
-            span class="pick-text"{b{(label)} small{(app.hint)}}
-            @if dest.is_some() {
-                span class="open-app" { "Open" (icon("external")) }
-            } @else { (icon("arrow")) }
+            span class="pick-text"{b{(app.label())} small{(app.hint)}}
+            (icon("arrow"))
         }
     }
 }
 
 pub(super) fn picker(s: &Screen) -> Markup {
-    let url = format!("{}/mcp", s.origin);
-    // VS Code needs a fresh, non-secret input name even before the Worker issues a key.
-    let id = crate::vault::random().unwrap_or_default();
-    let input_id = id.get(..16).unwrap_or("setup");
     html! {
         section class="picker"{
             h1{"Choose an agent"}
-            p{"Choose what to share, then open your app. All access is read-only."}
+            p{"Choose an app to see its setup steps. Nothing is shared until you save."}
             form action="/setup/issue" method="post" class="chooser"{
                 (s.fields())
                 // Pressing Enter in the optional label must not select the first app.
                 button type="submit" hidden disabled {}
-                input type="hidden" id="chosen-app";
-                input type="hidden" name="link" value=(input_id);
+
                 details class="new-access" {
                     summary{"What this agent can read"}
                     (profile::permissions("",Access::readings()))
@@ -68,14 +46,14 @@ pub(super) fn picker(s: &Screen) -> Markup {
                 }
                 small class="defaults"{"All daily readings included. Profile and comparisons off."}
                 small class="customized"{"Custom permissions selected."}
-                p role="alert" id="choose-access" hidden{"Select at least one permission before opening an agent."}
+                p role="alert" id="choose-access" hidden{"Select at least one permission before setting up an agent."}
                 div class="app-groups"{
                     @for (group,name) in [(Group::OAuth,"Sign in with Thumper"),(Group::Web,"Web apps · API key"),(Group::Desktop,"Desktop apps · API key"),(Group::Manual,"Manual setup")]{
                         section class=[matches!(group,Group::Manual|Group::OAuth).then_some("manual-apps")] {
                             h2{(name)}
                             div {
                                 @for app in APPS.iter().filter(|a|a.group==group) {
-                                    (picker_row(app,&url,input_id))
+                                    (picker_row(app))
                                 }
                                 @if group==Group::OAuth{
                                     div class="shared-apps"{
@@ -227,37 +205,136 @@ fn oauth_setup(app: &App, url: &str) -> Markup {
     }
 }
 
-pub(super) fn issued(a: &Agent, origin: &str, token: &str) -> Markup {
-    let url = format!("{origin}/mcp");
-    let kind = a.kind.as_str();
+pub(super) fn in_progress(s: &Screen) -> Markup {
     html! {
-        section class="narrow issued"{
-            h1 class="app-title"{(mark(kind)) span{"Connect "(a.name)}}
-            @if a.oauth.is_some(){
-                (handoff(kind,origin,a.id()))
-            } @else {
-            @if kind=="Muse"{
-                p{"If Muse already shows Connect, skip to the key."}
-                (handoff(kind,origin,a.id()))
-                p{"Select Connect in Muse. Paste only the key into the secure form."}
-            } @else {
-                (handoff(kind,origin,a.id()))
-                @if kind=="REST"{
-                    @let endpoint=if a.access.readings_enabled(){format!("{origin}/v1/summary?days=7")}else if a.access.comparisons(){format!("{origin}/v1/baseline")}else{format!("{origin}/v1/profile")};
-                    (copy("url","Endpoint URL",&endpoint))
-                } @else if matches!(kind,"MCP"|"Claude"|"Mistral Vibe"){
-                    (copy("url","MCP URL",&url))
+        @if !s.v.setups.is_empty(){
+            details class="ledger pending"{
+                summary{"Finish setup ("(s.v.setups.len())")"}
+                @for setup in s.v.setups.iter().rev(){
+                    a class="agent-link" href=(format!("/agents/setup/{}",setup.agent.id())){
+                        span class="glyph"{(mark(&setup.agent.kind))}
+                        span class="name"{strong{(setup.agent.name)}
+                            small{@if setup.verified{"Ready to save"}@else{"Waiting for a test"}}}
+                        (icon("arrow"))
+                    }
                 }
             }
-            (copy("key","One-time API key",token))
-            small{"Save it before leaving this page. Never paste this key into chat."}
-            @if matches!(kind,"MCP"|"REST"){
-                (instructions(kind))
-            } @else if !matches!(kind,"Claude"|"Mistral Vibe"){
-                details class="fallback"{summary{"Manual MCP setup"}(copy("url","MCP URL",&url))(instructions(kind))}
+        }
+    }
+}
+
+fn guide(a: &Agent, url: &str) -> Markup {
+    let Some(app) = agents::find(&a.kind) else {
+        return html! {};
+    };
+    let launch_url = launch(app, url, a.id());
+    let name = match app.name {
+        "Claude Duet" => "Claude",
+        other => other,
+    };
+    html! {
+        @match app.name{
+            "Muse"=>{p{"Send the setup message in Muse. When Muse offers " b{"Connect"} ", paste the API key into its secure form."}},
+            "ChatGPT"=>{p{"In Plugins, select " b{"Add custom MCP server"} ". Name it Thumper, paste the URL and choose OAuth with automatic registration."}
+                small{"Dots and other ChatGPT surfaces can use this plugin."}},
+            "Claude Duet"=>{p{"In Connectors, add a custom web connector named " b{"Thumper"} ". Paste the URL and select " b{"Sign in now"} " with " b{"Register automatically"} "."}
+                small{"Claude Duet can use this connector where supported."}},
+            "Codex"=>p{"In Settings, go to " b{"MCP servers → Add server → Streamable HTTP"} ". Enter Thumper and the URL, then select Authenticate."},
+            "Gemini"=>p{"In Connected Apps, choose " b{"Custom apps"} " and add Thumper with the URL below. Availability depends on your account."},
+            "OpenBot"|"Hermes Agent"=>p{"Open the installer, review the prefilled server and sign in. For manual setup, use the MCP URL with OAuth."},
+            "Grok Bot"=>p{"Open Grok Bot, then add a custom MCP connector in " b{"Connect apps"} ". Paste the URL in settings and choose OAuth. The draft is optional."},
+            "Claude"=>p{"In Connectors, add a custom web connector named Thumper. Paste the URL and choose " b{"API key"} " with " b{"Authorization: Bearer"} "."},
+            "Mistral Vibe"=>p{"In Connectors, choose " b{"Add Connector → Custom MCP Connector"} ". Enter Thumper and the URL. Select Connect and use HTTP Bearer Token."},
+            "VS Code"=>p{"Install Thumper and start the server. Enter the API key in the password prompt."},
+            "Cursor"|"LM Studio"=>p{"Review the installer. In private MCP settings, replace "code{"<THUMPER_API_KEY>"}" with your key. Keep the "code{"Bearer "}" prefix. Save and enable Thumper."},
+            "REST"=>p{"Use a GET request with "code{"Authorization: Bearer <key>"}". Test the URL below before switching to the data endpoint."},
+            _=>p{"Add a remote MCP server in your app with "b{"Streamable HTTP"}". Enter the URL and put the key in its secure bearer token field."},
+        }
+        @if let Some(dest)=launch_url{
+            @if name=="Muse"{
+                input type="hidden" id="setup-message" value=(muse_prompt(url));
+                button type="button" class="primary launcher" hidden data-copy="setup-message" data-muse=""{"Copy setup & open Muse"(icon("external"))}
+                details class="setup-fallback"{summary{"Setup message and manual link"}p{(muse_prompt(url))}(external("Open Muse",&dest))}
+            }@else if matches!(app.name,"ChatGPT"|"Claude Duet"|"Gemini"|"Codex"|"Grok Bot"|"Claude"|"Mistral Vibe"){
+                button type="button" class="primary launcher" hidden data-copy="url" data-open=(dest) data-app=(name){"Copy URL & open "(name)(icon("external"))}
+                a class="manual-launch" href=(dest) target="_blank" rel="noopener noreferrer"{"Open "(name)" without copying"(icon("external"))}
+            }@else{
+                a class="button primary launcher" href=(dest) target="_blank" rel="noopener noreferrer"{"Install in "(name)(icon("external"))}
             }
+        }
+    }
+}
+
+pub(super) fn setup(
+    s: &Screen,
+    draft: &crate::vault::Setup,
+    token: Option<&str>,
+    attempt: bool,
+) -> Markup {
+    let a = &draft.agent;
+    let rest = a.kind == "REST";
+    let url = if a.oauth.is_some() {
+        format!("{}/mcp/{}", s.origin, a.id())
+    } else {
+        format!("{}/mcp", s.origin)
+    };
+    let check = format!("/agents/setup/{}", a.id());
+    let expires = chrono::DateTime::from_timestamp(draft.expires() + i64::from(s.v.offset) * 60, 0)
+        .map(|v| v.format("%H:%M").to_string())
+        .unwrap_or_default();
+    let retry = if rest {
+        "No check yet. Send GET /healthz from your tool with its bearer key, then retry."
+    } else {
+        "No tool list yet. Ask the app to list Thumper’s tools without reading data, then retry."
+    };
+    html! {
+        div class="setup-guide"{
+            a class="back" href="/agents"{(icon("back"))"Agents"}
+            h1 class="app-title"{(mark(&a.kind)) span{"Connect "(a.name)}}
+            div class="setup-columns"{
+                section{
+                    h2{span{"1"}"Set up the connection"}
+                    (guide(a,&url))
+                    @if rest{
+                        (copy("url","Test URL",&format!("{}/healthz",s.origin)))
+                        (copy("spec","OpenAPI description",&format!("{}/openapi.json",s.origin)))
+                    }@else if a.kind!="Muse"{
+                        (copy("url","MCP URL",&url))
+                    }
+                    @if a.oauth.is_some(){
+                        small class="explain"{"Approve read-only access in Thumper, then return here. No API key needed."}
+                    }@else if let Some(key)=token.filter(|k|!k.is_empty()){
+                        (copy("key","One-time API key",key))
+                        small class="explain"{"Copy it before leaving this page. Never paste it into chat."}
+                    }@else if !draft.verified {
+                        small class="explain"{"Your key was shown once. If you lost it, cancel setup and start again."}
+                    }
+                }
+                section id="test"{
+                    h2{span{"2"}"Test and save"}
+                    p{@if rest{"Send a GET request to the test URL from your tool."}
+                      @else{"Ask the app to list Thumper’s tools, then test the connection here."}}
+                    small class="explain"{"After you save, this agent can read"}
+                    strong class="access-summary" id="setup-access"{(profile::summary(a.access))}
+                    div class="check-setup"{
+                        div id="test-state" role="status" aria-live="polite" data-retry=(retry) data-ready[ draft.verified ]{
+                            @if draft.verified{"Connection verified. Ready to save."}
+                            @else if attempt{(retry)}
+                            @else{"Waiting for a connection"}
+                        }
+                        a class="button" id="test-connection" href=(format!("{check}?test=1#test")) data-status=(format!("{check}?status=1")) hidden[draft.verified]{(icon("refresh"))"Test connection"}
+                        form method="post" action="/setup/save-agent" id="save-agent" hidden[!draft.verified]{
+                            (s.fields())input type="hidden" name="id" value=(a.id());
+                            button class="primary" aria-describedby="setup-access"{(icon("check"))"Save agent"}
+                        }
+                    }
+                    form class="cancel-setup" method="post" action="/setup/cancel-agent"{
+                        (s.fields())input type="hidden" name="id" value=(a.id());
+                        small{"Setup expires at "(expires)}
+                        button class="quiet"{"Cancel setup"}
+                    }
+                }
             }
-            a class="button done" href="/agents"{"View agents"(icon("arrow"))}
         }
     }
 }
@@ -274,7 +351,7 @@ mod tests {
         let id = "abcd1234abcd1234";
         let url = format!("{URL}/{id}");
         for app in APPS.iter().filter(|a| a.group == Group::OAuth) {
-            let row = picker_row(app, URL, id).into_string();
+            let row = picker_row(app).into_string();
             let dest = launch(app, &url, id).unwrap();
             assert!(!row.contains("thp_") && !row.contains("client_secret"));
             assert!(row.contains(app.logo.unwrap().0));
@@ -300,7 +377,7 @@ mod tests {
                 );
                 assert!(!row.contains("data-setup="));
             } else {
-                assert!(row.contains(&format!(r#"data-setup="{url}""#)));
+                assert!(!row.contains("data-launch") && !row.contains("data-setup"));
                 assert!(!dest.contains(id));
             }
         }
@@ -334,9 +411,9 @@ mod tests {
             ("Mistral Vibe", "https://chat.mistral.ai/"),
         ] {
             let app = agents::find(kind).unwrap();
-            let row = picker_row(app, URL, "private-id").into_string();
+            let row = picker_row(app).into_string();
             assert_eq!(launch(app, URL, "private-id").as_deref(), Some(dest));
-            assert!(row.contains("data-setup=") && row.contains(URL));
+            assert!(!row.contains("data-setup=") && !row.contains(URL));
             assert!(!row.contains("private-id") && !row.contains("thp_"));
             assert_eq!(
                 app.site.unwrap(),
@@ -349,53 +426,45 @@ mod tests {
     }
 
     #[test]
-    fn every_app_can_issue_a_scoped_key_once_and_reopen_without_exposing_it() {
+    fn every_app_stays_local_until_its_guide_is_opened() {
         let mut v = Vault {
             refresh: "private".into(),
             ..Default::default()
         };
-        let access = Access {
-            daily: true,
-            sleep: true,
-            ..Default::default()
-        };
-        let mut names = std::collections::BTreeSet::new();
         for app in APPS {
-            assert!(names.insert(app.name));
+            let row = picker_row(app).into_string();
+            assert!(
+                !row.contains("href=")
+                    && !row.contains("data-launch")
+                    && !row.contains("data-copy")
+            );
+            let key = v
+                .begin_setup("Test", app.name, 1, Access::readings())
+                .unwrap();
+            let draft = v.setups.last().unwrap();
+            let s = Screen {
+                v: &v,
+                view: "/issued",
+                origin: HOST,
+                csrf: "csrf",
+                revision: "rev",
+                used: &BTreeMap::new(),
+                issued: Some(&key),
+                has_login: false,
+            };
+            let page = setup(&s, draft, Some(&key), false).into_string();
+            assert!(page.contains("Test connection") && page.contains("Save agent"));
+            assert!(v.agents.is_empty());
             if app.group == Group::OAuth {
-                assert!(v.issue("Private name", app.name, 123, access).is_none());
-                let id = format!("{:016}", names.len());
-                v.prepare("Private name", app.name, 123, access, &id)
-                    .unwrap();
-                let page = issued(v.agents.last().unwrap(), HOST, "").into_string();
-                assert!(page.contains(&format!("{URL}/{id}")));
-                assert!(!page.contains("thp_") && !page.contains("One-time API key"));
-                assert!(app.logo.is_some());
-                continue;
-            }
-            let token = v.issue("Private name", app.name, 123, access).unwrap();
-            let active = v.authorize(&format!("Bearer {token}")).unwrap();
-            assert_eq!(active.kind, app.name);
-            assert!(active.access.permits("sleep") && !active.access.permits("steps"));
-            let page = issued(active, HOST, &token).into_string();
-            assert_eq!(page.matches(&token).count(), 1);
-            assert!(page.contains(&format!(">{token}</textarea>")));
-            let link = handoff(app.name, HOST, active.id()).into_string();
-            assert!(!link.contains(&token) && !link.contains("Private name"));
-            assert_eq!(link.is_empty(), app.group == Group::Manual);
-            if let Some((path, _)) = app.logo {
-                let (mime, bytes) = agents::artwork(path).unwrap();
-                assert!(path.starts_with("/logos/") && page.contains(path));
-                assert!(matches!(mime, "image/png" | "image/svg+xml"));
-                assert!(bytes.starts_with(b"<svg") || bytes.starts_with(b"\x89PNG"));
+                assert!(page.contains(&format!("{URL}/{}", draft.agent.id())));
+                assert!(!page.contains("One-time API key") && key.is_empty());
             } else {
-                assert_eq!(app.name, "REST");
+                assert_eq!(page.matches(&key).count(), 1);
+                assert!(!setup(&s, draft, None, true).into_string().contains(&key));
+            }
+            if let Some((path, _)) = app.logo {
+                assert!(agents::artwork(path).is_some() && page.contains(path));
             }
         }
-        assert!(
-            v.issue("Unknown", "https://example.net", 123, access)
-                .is_none()
-        );
-        assert!(agents::artwork("/logos/unknown.svg").is_none());
     }
 }

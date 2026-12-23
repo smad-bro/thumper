@@ -146,9 +146,11 @@ async fn init(db: &D1Database, env: &Env, key: &str) -> Outcome<()> {
 }
 pub async fn config(db: &D1Database, key: &str) -> Outcome<(Vault, String)> {
     let raw = get(db, "vault").await?.ok_or(CONFIG)?;
-    Ok((open(key, "vault", &raw).ok_or(STORE)?, raw))
+    let mut vault: Vault = open(key, "vault", &raw).ok_or(STORE)?;
+    vault.expire_setups(now());
+    Ok((vault, raw))
 }
-async fn save(db: &D1Database, key: &str, v: &Vault, prior: &str) -> Outcome<()> {
+pub(super) async fn save(db: &D1Database, key: &str, v: &Vault, prior: &str) -> Outcome<()> {
     let sealed = seal(key, "vault", v).ok_or(STORE)?;
     if change(
         db,
@@ -412,20 +414,46 @@ pub async fn handle(
         return Ok(response);
     }
     let revision = digest(&prior);
-    if post && field("revision")? != revision {
+    // OAuth and discovery legitimately change the vault during setup.
+    // These two forms target an immutable, random draft ID. They still
+    // require this session's CSRF token and a conditional save of the latest vault.
+    if post
+        && !matches!(path, "/setup/save-agent" | "/setup/cancel-agent")
+        && field("revision")? != revision
+    {
         return Err(STALE);
     }
+    // The overview never contacts Google. A counter outage must leave the
+    // rest of the dashboard usable, especially access management and revocation.
+    let days = if path == "/"
+        && url
+            .query_pairs()
+            .any(|(key, value)| key == "days" && value == "30")
+    {
+        30
+    } else {
+        7
+    };
+    let overview = if path == "/" && v.linked() && !v.agents.is_empty() {
+        usage::load(db, &v, days, "").await.ok()
+    } else {
+        None
+    };
     let render = |v: &Vault, view: &str, used: &BTreeMap<String, i64>, issued: Option<&str>| {
-        page(ui::dashboard(ui::Screen {
-            v,
-            view,
-            origin: &origin,
-            csrf: &s.csrf,
-            revision: &revision,
-            used,
-            issued,
-            has_login: can_login(v, env),
-        }))
+        page(ui::dashboard(
+            ui::Screen {
+                v,
+                view,
+                origin: &origin,
+                csrf: &s.csrf,
+                revision: &revision,
+                used,
+                issued,
+                has_login: can_login(v, env),
+            },
+            days,
+            overview.as_ref(),
+        ))
     };
     match path {
         "/oauth/authorize" => {
@@ -438,7 +466,7 @@ pub async fn handle(
             .ok_or(BAD)?;
             let request = oauth::Request::parse(&key, &origin, &v, &params, now())
                 .ok_or(Fault(400, "agent_request"))?;
-            let agent = v.agents.iter().find(|a| a.id() == request.id).ok_or(BAD)?;
+            let agent = v.connections().find(|a| a.id() == request.id).ok_or(BAD)?;
             let review = seal(
                 &key,
                 &format!("approval:{origin}:{}:{revision}", s.csrf),
@@ -447,6 +475,7 @@ pub async fn handle(
             .ok_or(CONFIG)?;
             page(ui::consent(
                 agent,
+                v.setups.iter().any(|draft| draft.agent.id() == request.id),
                 &s.csrf,
                 &revision,
                 &review,
@@ -610,6 +639,36 @@ pub async fn handle(
             save(db, &key, &v, &prior).await?;
             redirect(&format!("/agents/{id}?saved=1"))
         }
+        _ if path.starts_with("/agents/setup/") && v.linked() => {
+            let id = path.strip_prefix("/agents/setup/").ok_or(BAD)?;
+            let setup = v
+                .setups
+                .iter()
+                .find(|row| row.agent.id() == id)
+                .ok_or(Fault(410, "agent_setup"))?;
+            if url.query() == Some("status=1") {
+                return Ok(Response::ok(if setup.verified {
+                    "verified"
+                } else {
+                    "waiting"
+                })?);
+            }
+            let screen = ui::Screen {
+                v: &v,
+                view: "/agents",
+                origin: &origin,
+                csrf: &s.csrf,
+                revision: &revision,
+                used: &BTreeMap::new(),
+                issued: None,
+                has_login: can_login(&v, env),
+            };
+            page(ui::setup_page(
+                &screen,
+                setup,
+                url.query() == Some("test=1"),
+            ))
+        }
         _ if path.starts_with("/agents/") && path != "/agents/new" && v.linked() => {
             let id = path.strip_prefix("/agents/").ok_or(BAD)?;
             let agent = v
@@ -631,6 +690,7 @@ pub async fn handle(
                 },
                 agent,
                 url.query() == Some("saved=1"),
+                url.query() == Some("connected=1"),
             ))
         }
         "/setup/profile" if v.linked() => {
@@ -644,6 +704,9 @@ pub async fn handle(
             redirect("/profile?saved=1")
         }
         "/setup/issue" => {
+            if v.at_capacity() {
+                return Err(Fault(409, "agent_limit"));
+            }
             let kind = field("kind")?;
             let name = fields
                 .get("name")
@@ -654,7 +717,7 @@ pub async fn handle(
                     let base = crate::agents::find(kind).map_or(kind, |a| a.label());
                     let mut label = base.to_owned();
                     for i in 2..=vault::MAX_KEYS + 1 {
-                        if !v.agents.iter().any(|a| a.name == label) {
+                        if !v.connections().any(|a| a.name == label) {
                             break;
                         }
                         label = format!("{base} {i}");
@@ -665,19 +728,23 @@ pub async fn handle(
             if !access.profile() && !access.readings_enabled() && !access.comparisons() {
                 return Err(Fault(400, "empty_access"));
             }
-            let token = if crate::agents::find(kind)
-                .is_some_and(|app| app.group == crate::agents::Group::OAuth)
-            {
-                v.prepare(&name, kind, now(), access, field("link")?)
-                    .ok_or(Fault(400, "agent"))?;
-                String::new()
-            } else {
-                v.issue(&name, kind, now(), access)
-                    .ok_or(Fault(400, "agent"))?
-            };
-
+            let token = v
+                .begin_setup(&name, kind, now(), access)
+                .ok_or(Fault(400, "agent"))?;
             save(db, &key, &v, &prior).await?;
             render(&v, "/issued", &BTreeMap::new(), Some(&token))
+        }
+        "/setup/save-agent" | "/setup/cancel-agent" if v.linked() => {
+            let id = field("id")?;
+            let commit = path == "/setup/save-agent";
+            v.finish_setup(id, commit, now())
+                .ok_or(Fault(409, "agent_setup"))?;
+            save(db, &key, &v, &prior).await?;
+            if commit {
+                redirect(&format!("/agents/{id}?connected=1"))
+            } else {
+                redirect("/agents/new")
+            }
         }
         "/setup/revoke" => {
             let id = field("id")?;
@@ -729,7 +796,8 @@ pub async fn handle(
             &uses(db).await?,
             None,
         ),
-        "/" | "/agents" | "/agents/new" | "/google" => render(&v, path, &uses(db).await?, None),
+        "/" => render(&v, path, &BTreeMap::new(), None),
+        "/agents" | "/agents/new" | "/google" => render(&v, path, &uses(db).await?, None),
         _ => Err(Fault(404, "not_found")),
     }
 }

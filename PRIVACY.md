@@ -10,6 +10,8 @@ The dashboard requests read-only access to wearable activity, sleep and health m
 
 The Worker keeps Google credentials, permissions, identity digest, connection metadata, time offset, agent labels and key digests in an encrypted configuration in your D1 database. It also stores temporary encrypted OAuth state, expiring session references and approximate last-request times by key ID. The owner session uses a secure HTTP-only cookie. Keys appear once when created. The separate terminal installation stores credentials locally and in Worker secrets.
 
+Enabling Google sign-in links one owner to the dashboard. That separate sign-in requests OpenID identity and email from Google. Thumper uses Google’s user information endpoint and saves a digest of the account identifier. The sign-in flow uses a short-lived secure cookie. It does not save a sign-in refresh token. Some operators configure their own verified Gmail address as a private Worker secret for the first login.
+
 Choosing an agent creates a key locally on the Worker. The Muse shortcut copies a setup message containing your MCP endpoint to your clipboard and opens Muse. You decide whether to send it. The VS Code link passes your endpoint and a password prompt definition to the application. Neither shortcut contains the key. Your OS or clipboard manager may retain values you copy.
 
 ## What happens when you ask a question

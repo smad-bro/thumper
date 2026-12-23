@@ -63,6 +63,7 @@ pub fn is_page(path: &str) -> bool {
             | "/google"
             | "/thumper.css"
             | "/favicon.svg"
+            | "/google-sign-in.svg"
             | "/thumper_browser.js"
             | "/thumper_browser_bg.wasm"
             | CALLBACK
@@ -281,6 +282,8 @@ async fn callback(
         "/"
     })
 }
+mod login;
+use login::{can_login, finish_login, new_session, read_session, start_login};
 pub async fn handle(
     req: &mut Request,
     env: &Env,
@@ -295,6 +298,9 @@ pub async fn handle(
     }
     match path {
         "/thumper.css" => return asset("text/css", include_bytes!("../style.css")),
+        "/google-sign-in.svg" => {
+            return asset("image/svg+xml", include_bytes!("../google-sign-in.svg"));
+        }
         "/favicon.svg" => {
             return asset(
                 "image/svg+xml",
@@ -323,7 +329,7 @@ pub async fn handle(
         Fields::new()
     };
     let field = |s: &str| fields.get(s).map(String::as_str).ok_or(BAD);
-    if path == "/setup/login" {
+    if matches!(path, "/setup/login" | "/setup/sign-in") {
         let ip = req.headers().get("CF-Connecting-IP")?.unwrap_or_default();
         if !env
             .rate_limiter("LIMITER")?
@@ -333,43 +339,41 @@ pub async fn handle(
         {
             return Err(Fault(429, "rate_limited"));
         }
+        if path == "/setup/sign-in" {
+            let (v, prior) = config(db, &key).await?;
+            if !can_login(&v, env) {
+                return Err(DENIED);
+            }
+            return start_login(
+                &origin,
+                &key,
+                v.renewal_client().ok_or(DENIED)?,
+                &prior,
+                None,
+            );
+        }
         if !same(&key, field("password")?) {
-            return Ok(page(ui::login(true))?.with_status(401));
+            return Ok(page(ui::login(true, false))?.with_status(401));
         }
         init(db, env, &key).await?;
-        let s = Session {
-            csrf: random().ok_or(CONFIG)?,
-            expires: now() + 1800,
-        };
-        let cookie_value = seal(&key, &ctx, &s).ok_or(CONFIG)?;
-        change(
-            db,
-            "DELETE FROM settings WHERE id LIKE 'session:%' AND CAST(value AS INTEGER)<=?",
-            &[JsValue::from_f64(now() as f64)],
-        )
-        .await?;
-        change(
-            db,
-            "INSERT INTO settings VALUES (?,?)",
-            &[
-                js(&format!("session:{}", digest(&s.csrf))),
-                js(&s.expires.to_string()),
-            ],
-        )
-        .await?;
-        return cookie(&cookie_value, 1800);
+        return new_session(db, &key, &ctx, None).await;
     }
     let cookies = req.headers().get("Cookie")?.unwrap_or_default();
-    let Some(s) = cookies
-        .split(';')
-        .find_map(|c| c.trim().strip_prefix("__Host-thumper="))
-        .and_then(|v| open::<Session>(&key, &ctx, v))
-        .filter(|s| s.expires > now())
-    else {
+    if path == CALLBACK
+        && url
+            .query_pairs()
+            .any(|(k, v)| k == "state" && v.starts_with("login_"))
+    {
+        return finish_login(url, db, &key, env, &cookies).await;
+    }
+    let Some(s) = read_session(&cookies, &key, &ctx) else {
         if post || path == CALLBACK {
             return Err(DENIED);
         }
-        return page(ui::login(false));
+        let google = config(db, &key)
+            .await
+            .is_ok_and(|(v, _)| can_login(&v, env));
+        return page(ui::login(false, google));
     };
     let sid = format!("session:{}", digest(&s.csrf));
     if get(db, &sid).await?.is_none() {
@@ -383,6 +387,11 @@ pub async fn handle(
         return cookie("", 0);
     }
     let (mut v, prior) = config(db, &key).await?;
+    if let Some(subject) = &s.google
+        && (v.login_disabled || v.login_subject.as_ref() != Some(subject))
+    {
+        return Err(DENIED);
+    }
     let revision = digest(&prior);
     if post && field("revision")? != revision {
         return Err(STALE);
@@ -396,10 +405,32 @@ pub async fn handle(
             revision: &revision,
             used,
             issued,
+            has_login: can_login(v, env),
         }))
     };
     match path {
         CALLBACK => callback(url, db, &key, &s, v, &prior).await,
+        "/setup/enable-login" if v.linked() && s.google.is_none() && !can_login(&v, env) => {
+            start_login(
+                &origin,
+                &key,
+                v.renewal_client().ok_or(BAD)?,
+                &prior,
+                Some(digest(&s.csrf)),
+            )
+        }
+        "/setup/disable-login" if v.linked() => {
+            v.login_disabled = true;
+            v.login_subject = None;
+            save(db, &key, &v, &prior).await?;
+            change(
+                db,
+                "DELETE FROM settings WHERE id LIKE ?",
+                &[js("session:%")],
+            )
+            .await?;
+            cookie("", 0)
+        }
         "/setup/client" if v.linked() => {
             v.renewal = Some(
                 Client::parse(field("client_id")?, field("client_secret")?)
@@ -496,14 +527,23 @@ pub async fn handle(
             if field("confirm")? != "yes" {
                 return Err(BAD);
             }
-            save(db, &key, &Vault::default(), &prior).await?;
+            save(
+                db,
+                &key,
+                &Vault {
+                    login_disabled: true,
+                    ..Default::default()
+                },
+                &prior,
+            )
+            .await?;
             change(
                 db,
-                "DELETE FROM settings WHERE id LIKE 'use:%' OR id=?",
+                "DELETE FROM settings WHERE id LIKE 'use:%' OR id LIKE 'session:%' OR id=?",
                 &[js("pending")],
             )
             .await?;
-            redirect("/google")
+            cookie("", 0)
         }
         "/" | "/agents" | "/agents/new" | "/google" => render(&v, path, &uses(db).await?, None),
         _ => Err(Fault(404, "not_found")),

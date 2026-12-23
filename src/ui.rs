@@ -9,6 +9,7 @@ pub struct Screen<'a> {
     pub revision: &'a str,
     pub used: &'a BTreeMap<String, i64>,
     pub issued: Option<&'a str>,
+    pub has_login: bool,
 }
 fn icon(name: &str) -> Markup {
     let d = match name {
@@ -101,24 +102,37 @@ fn flow(s: Option<&Screen>) -> Markup {
     }
     }
 }
-pub fn login(wrong: bool) -> String {
-    shell(
-        "Sign in",
-        None,
-        html! {div class="gate"{(flow(None)) section{
-        h1{"Your dashboard"}p{"Manage which agents can read your Google Health data."}
+pub fn login(wrong: bool, google: bool) -> String {
+    let password = html! {
         form method="post" action="/setup/login"{
         label for="password"{"Setup password"}
         input type="password" autocomplete="current-password" id="password" name="password" required maxlength="256";
         @if wrong{p role="alert"{"That password didn’t match. Check your saved setup password."}}
         button class="primary full"{"Unlock dashboard"(icon("arrow"))}
         }
+    };
+    shell(
+        "Sign in",
+        None,
+        html! {div class="gate"{(flow(None)) section{
+        h1{"Your dashboard"}p{"Manage which agents can read your Google Health data."}
+        @if google{
+        form method="post" action="/setup/sign-in"{
+        button class="google-login" name="go" value="yes"{img src="/google-sign-in.svg" alt="Sign in with Google";}}
+        small{"Only the owner’s Google account can sign in."}
+        details{summary{"Use setup password"}(password)}
+        }@else{
+        (password)
         details{summary{"Where do I find my password?"}p{"Use the password you saved as SETUP_PASSWORD when you deployed Thumper to Cloudflare. Changing it locks you out of existing connections."}}
+        }
         }} },
     )
 }
 pub fn problem(code: &str) -> String {
     let message = match code {
+        "sign_in" => {
+            "This Google account couldn’t sign in. Try the account linked by the owner or use the setup password."
+        }
         "scope_or_api_denied" => {
             "Enable Google Health API, add your Google account as a test user and allow only the listed read-only permissions."
         }
@@ -278,6 +292,17 @@ fn google(s: &Screen) -> Markup {
     @if v.linked(){button formaction="/setup/client"{"Save for next renewal"}}
     }
     }@else{
+    h2{"Dashboard sign-in"}
+    @if s.has_login{
+    p{"Google sign-in is enabled for the owner. Keep the setup password for recovery."}
+    details{summary{"Turn off Google sign-in"}
+    form method="post" action="/setup/disable-login"{(s.fields())
+    p{"This signs out all dashboard sessions. Your Google Health grant and agent keys stay active."}
+    button class="danger"{"Turn off and sign out"}}}
+    }@else{
+    p{"Link your own Google account to sign in next time. This gives that account full dashboard access. Keep your setup password for recovery."}
+    form method="post" action="/setup/enable-login"{(s.fields())button{"Enable Google sign-in"(icon("arrow"))}}
+    }
     details{summary{"Change web client"}
     p{"Create a web client in "(external("Google Cloud","https://console.cloud.google.com/auth/clients"))" with this redirect URI. This change applies the next time you reconnect."}
     (copy("callback","Authorized redirect URI",&format!("{}{CALLBACK}",s.origin)))
@@ -448,6 +473,7 @@ mod tests {
                 v: &v,
                 view,
                 issued,
+                has_login: false,
                 origin: "https://demo.example",
                 csrf: "session",
                 revision: "rev",
@@ -464,6 +490,6 @@ mod tests {
                     && !output.contains("<x-test>")
             );
         }
-        assert!(!login(false).contains("/mcp"));
+        assert!(!login(false, false).contains("/mcp"));
     }
 }

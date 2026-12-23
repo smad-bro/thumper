@@ -19,6 +19,10 @@ Each deployment needs its own Google OAuth client. Google controls consent. In [
 
 *Example deployment with synthetic connections.* Solid lines represent keys used for MCP or REST. Dashed lines are waiting for a first request. A request timestamp shows when the key was last used. **Test connection** checks your Google Health identity without fetching measurements.
 
+## Sign in faster next time
+
+Open **Google Health → Enable Google sign-in** while signed in with the setup password. Select your own Google account. Only that account can use the Google button, and the original password stays available for recovery. Dashboard sign-in requests identity and email separately from wearable access. Turning off Google sign-in signs out all dashboard sessions and leaves agent keys active.
+
 ## Connect an agent
 
 - **Meta Muse** — Select **Copy setup & open Muse**. Paste the prepared request into Muse. The message contains the MCP address and setup instructions only. Return to Thumper for the key and enter it only in Muse’s secure credential form. If that form is unavailable, stop. [How Muse handles custom connectors](https://www.meta.com/en-gb/help/superintelligence/1687253048996149/).
@@ -80,3 +84,5 @@ npm run deploy -- --dry-run
 ```
 
 [Privacy and data handling](PRIVACY.md) · [Security and key rotation](SECURITY.md) · [MIT license](LICENSE)
+
+The sign-in button uses [Google’s official branding asset](https://developers.google.com/identity/branding-guidelines). Google retains its rights in that asset and its trademarks.

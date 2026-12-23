@@ -48,6 +48,10 @@ pub struct Vault {
     // A web client may be staged before the current grant expires.
     #[serde(default)]
     pub renewal: Option<Client>,
+    #[serde(default)]
+    pub login_subject: Option<String>,
+    #[serde(default)]
+    pub login_disabled: bool,
     pub checked: Option<i64>,
     pub failed: bool,
 }
@@ -63,6 +67,8 @@ pub struct Pending {
 }
 #[derive(Serialize, Deserialize)]
 pub struct Session {
+    #[serde(default)]
+    pub google: Option<String>,
     pub csrf: String,
     pub expires: i64,
 }
@@ -211,6 +217,39 @@ pub fn granted(scopes: &str) -> Option<Vec<String>> {
     let names: Vec<String> = scopes.split_whitespace().map(str::to_owned).collect();
     (!names.is_empty() && names.iter().all(|s| SCOPES.contains(&s.as_str()))).then_some(names)
 }
+pub fn gmail_address(s: &str) -> bool {
+    s.strip_suffix("@gmail.com").is_some_and(|name| {
+        !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.')
+    })
+}
+/// A preset may bootstrap exactly one Google-hosted Gmail address. Once bound,
+/// only the provider's immutable subject is used, even if an email changes.
+pub fn login_identity(
+    profile: &serde_json::Value,
+    bound: Option<&str>,
+    preset: Option<&str>,
+    pairing: bool,
+) -> Option<String> {
+    let sub = profile["sub"]
+        .as_str()
+        .filter(|id| !id.is_empty() && id.len() <= 255)?;
+    let hash = digest(&format!("google-login:{sub}"));
+    if let Some(subject) = bound {
+        return (!pairing && same(&hash, subject)).then_some(hash);
+    }
+    if let Some(expected) = preset {
+        let actual = profile["email"].as_str()?.to_ascii_lowercase();
+        if !gmail_address(expected)
+            || !same(&actual, expected)
+            || profile["email_verified"].as_bool() != Some(true)
+        {
+            return None;
+        }
+    } else if !pairing {
+        return None;
+    }
+    Some(hash)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,6 +264,22 @@ mod tests {
         assert!(open::<String>("key", "cookie", &encoded).is_none());
         assert!(open::<String>("other", "config", &encoded).is_none());
         assert!(open::<String>("key", "config", "YQ").is_none());
+    }
+    #[test]
+    fn google_login_is_closed_until_paired_and_pinned() {
+        let mut p = serde_json::json!({"sub":"subject-one","email":"owner@gmail.com","email_verified":true});
+        assert!(login_identity(&p, None, None, false).is_none());
+        assert!(login_identity(&p, None, Some("else@gmail.com"), false).is_none());
+        assert!(login_identity(&p, None, Some("owner@example.org"), false).is_none());
+        let pin = login_identity(&p, None, Some("owner@gmail.com"), false).unwrap();
+        assert_eq!(login_identity(&p, None, None, true), Some(pin.clone()));
+        p["email_verified"] = serde_json::json!(false);
+        assert!(login_identity(&p, None, Some("owner@gmail.com"), false).is_none());
+        p["email"] = serde_json::json!("changed@example.org");
+        assert!(login_identity(&p, Some(&pin), None, false).is_some());
+        p["sub"] = serde_json::json!("different-account");
+        assert!(login_identity(&p, Some(&pin), None, false).is_none());
+        assert!(login_identity(&p, Some(&pin), None, true).is_none());
     }
     #[test]
     fn staging_a_client_preserves_the_current_grant() {
@@ -265,6 +320,7 @@ mod tests {
     #[test]
     fn login_and_callback_binding() {
         let s = Session {
+            google: None,
             csrf: "s".into(),
             expires: 10,
         };
@@ -284,6 +340,7 @@ mod tests {
         assert!(!p.valid(&s, "a", "replaced", 7));
         assert!(!p.valid(
             &Session {
+                google: None,
                 csrf: "no".into(),
                 expires: 10
             },

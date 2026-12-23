@@ -407,12 +407,6 @@ async fn read(config: &Vault, access: Access, operation: &str, args: Value) -> O
         return Err(NOT_SHARED);
     }
     let mut result = json!({});
-    if access.profile() {
-        result["context"] = config.profile.project(access, config.offset);
-    }
-    if operation == "profile" {
-        return Ok(result);
-    }
     let selected = if daily {
         signals(metric).ok_or(BAD)?
     } else {

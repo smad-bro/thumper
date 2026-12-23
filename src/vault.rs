@@ -1,5 +1,5 @@
 //! Single-owner configuration. Only the encrypted document and key-use timestamps go to D1.
-use crate::sharing::{Access, Profile};
+use crate::sharing::Access;
 use aes_gcm::{
     Aes256Gcm, KeyInit, Nonce,
     aead::{Aead, Payload},
@@ -37,6 +37,28 @@ pub struct Agent {
     pub access_updated: Option<i64>,
 }
 impl Agent {
+    /// Keep stored identifiers and custom names intact when product labels change.
+    pub fn display_name(&self) -> std::borrow::Cow<'_, str> {
+        let (previous, current) = match self.kind.as_str() {
+            "ChatGPT" => ("ChatGPT & Dots", "ChatGPT Dots"),
+            "Claude Duet" => ("Claude & Duet", "Claude Duet"),
+            _ => return self.name.as_str().into(),
+        };
+        if self.name == previous {
+            return current.into();
+        }
+        if let Some(n) = self
+            .name
+            .strip_prefix(previous)
+            .and_then(|s| s.strip_prefix(' '))
+            && n.parse::<usize>()
+                .is_ok_and(|i| (2..=MAX_KEYS).contains(&i) && i.to_string() == n)
+        {
+            return format!("{current} {n}").into();
+        }
+        self.name.as_str().into()
+    }
+
     pub fn id(&self) -> &str {
         self.digest.get(..16).unwrap_or("")
     }
@@ -61,10 +83,6 @@ pub struct Vault {
     pub client: Client,
     pub refresh: String,
     pub owner: String,
-    #[serde(default)]
-    pub profile: Profile,
-    #[serde(default)]
-    pub profile_updated: Option<i64>,
     // Pre-permission Workers must fail closed if an operator rolls back.
     #[serde(rename = "scoped_agents", alias = "agents")]
     pub agents: Vec<Agent>,

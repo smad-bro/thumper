@@ -12,6 +12,18 @@ pub fn boot() -> Result<(), JsValue> {
     let Some(doc) = window.document() else {
         return Ok(());
     };
+    if let Some(form) = doc.query_selector("#agent-filter")?
+        && let Some(select) = form.query_selector("select")?
+        && let Some(button) = form.query_selector("button")?
+    {
+        let form = form.dyn_into::<web_sys::HtmlFormElement>()?;
+        let handler = Closure::<dyn FnMut()>::new(move || {
+            let _ = form.submit();
+        });
+        select.add_event_listener_with_callback("change", handler.as_ref().unchecked_ref())?;
+        button.set_attribute("hidden", "")?;
+        handler.forget();
+    }
     if let Some(form) = doc.query_selector("form.chooser")? {
         bind_picker(form.dyn_into()?, &doc, &window)?;
     }
@@ -72,8 +84,8 @@ pub fn boot() -> Result<(), JsValue> {
         wrapper.remove_attribute("hidden")?;
         handler.forget();
     }
-    if let Some(form) = doc.query_selector("#profile-form, #access-form")?
-        && let Some(status) = doc.get_element_by_id("profile-status")
+    if let Some(form) = doc.query_selector("#access-form")?
+        && let Some(status) = doc.get_element_by_id("access-status")
     {
         let handler = Closure::<dyn FnMut()>::new(move || {
             status.set_text_content(Some("Unsaved changes"));
@@ -224,10 +236,9 @@ fn bind_picker(
             return;
         }
         let checked = |selector: &str| chooser.query_selector(selector).ok().flatten().is_some();
-        let personal = checked("[name=about]:checked,[name=goals]:checked,[name=body]:checked");
         let health = checked("[name=daily]:checked,[name=baseline]:checked")
             && checked("[name=sleep]:checked,[name=activity]:checked,[name=vitals]:checked");
-        if !(personal || health) {
+        if !health {
             e.prevent_default();
             if let Some(msg) = &warning {
                 let _ = msg.remove_attribute("hidden");

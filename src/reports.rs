@@ -1,5 +1,5 @@
 //! Owner-only aggregate reports. Counters contain no messages, request arguments,
-//! IP addresses, raw keys, names, profile fields or health values.
+//! IP addresses, raw keys, names or health values.
 use crate::{baseline, health::Signal, vault::Vault};
 use chrono::{Days, NaiveDate};
 use serde::Deserialize;
@@ -7,11 +7,10 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 pub const KEEP: i64 = 30;
 pub const SECONDS: i64 = 86400;
-pub const KINDS: [(&str, &str); 6] = [
+pub const KINDS: [(&str, &str); 5] = [
     ("health", "Daily readings"),
     ("baseline", "Baseline"),
     ("insights", "Changes"),
-    ("profile", "Profile"),
     ("discovery", "Connection checks"),
     ("other", "Other requests"),
 ];
@@ -35,7 +34,6 @@ pub struct Event {
 impl Event {
     pub fn new(path: &str) -> Self {
         let kind = match path.strip_prefix("/v1/") {
-            Some("profile") => "profile",
             Some("baseline") => "baseline",
             Some("insights") => "insights",
             Some(metric) if crate::health::signals(metric).is_some() => "health",
@@ -51,7 +49,6 @@ impl Event {
             Some("initialize" | "tools/list" | "ping" | "notifications/initialized") => "discovery",
             Some("tools/call") => match input["params"]["name"].as_str() {
                 Some("get_health") => "health",
-                Some("get_profile") => "profile",
                 Some("get_baseline") => "baseline",
                 Some("get_insights") => "insights",
                 _ => "other",
@@ -116,13 +113,11 @@ pub struct Activity {
     pub last_health: i64,
     pub health_kind: &'static str,
     pub checks: i64,
-    pub profiles: i64,
 }
 impl Activity {
     fn observe(&mut self, row: &Row) {
         match row.kind.as_str() {
             "discovery" => self.checks += row.calls,
-            "profile" => self.profiles += row.calls,
             "health" | "baseline" | "insights" if row.last_data > self.last_health => {
                 self.last_health = row.last_data;
                 self.health_kind = match row.kind.as_str() {
@@ -163,11 +158,17 @@ impl Report {
             r.daily.insert(d, Totals::default());
         }
         for row in rows {
+            // Keep historical request totals without exposing retired tool labels.
+            let family = if row.kind == "profile" {
+                "other"
+            } else {
+                row.kind.as_str()
+            };
             if row.day <= end
                 && row.day >= start
                 && (selected.is_empty() || selected == row.key_id)
                 && v.agents.iter().any(|a| a.id() == row.key_id)
-                && KINDS.iter().any(|(k, _)| *k == row.kind)
+                && KINDS.iter().any(|(k, _)| *k == family)
             {
                 r.activity
                     .entry(row.key_id.clone())
@@ -175,7 +176,7 @@ impl Report {
                     .observe(row);
                 r.daily.entry(row.day).or_default().add(row);
                 r.agents.entry(row.key_id.clone()).or_default().add(row);
-                r.tools.entry(row.kind.clone()).or_default().add(row);
+                r.tools.entry(family.to_string()).or_default().add(row);
                 r.total.add(row);
                 if matches!(row.kind.as_str(), "health" | "baseline" | "insights") {
                     r.last_read = r.last_read.max(row.last_data);

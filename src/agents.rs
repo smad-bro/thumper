@@ -17,8 +17,7 @@ pub struct App {
 impl App {
     pub fn label(&self) -> &'static str {
         match self.name {
-            "ChatGPT" => "ChatGPT & Dots",
-            "Claude Duet" => "Claude & Duet",
+            "ChatGPT" => "ChatGPT Dots",
             _ => self.name,
         }
     }
@@ -37,14 +36,14 @@ pub const APPS: &[App] = &[
         hint: "Connect through ChatGPT Plugins",
         group: Group::OAuth,
         site: Some("https://chatgpt.com"),
-        logo: logo!("chatgpt.png"),
+        logo: logo!("dots.png"),
     },
     App {
         name: "Claude Duet",
         hint: "Custom web connector",
         group: Group::OAuth,
         site: Some("https://claude.ai"),
-        logo: logo!("claude.svg"),
+        logo: logo!("duet.svg"),
     },
     App {
         name: "Codex",

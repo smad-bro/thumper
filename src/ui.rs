@@ -1,11 +1,11 @@
+mod access;
 mod connect;
 mod overview;
-mod profile;
 mod reports;
 use crate::sharing::Access;
 use crate::vault::{CALLBACK, MAX_KEYS, SCOPES, Vault};
 use maud::{DOCTYPE, Markup, html};
-pub use reports::report_page;
+pub use reports::readings_page;
 use std::collections::BTreeMap;
 pub struct Screen<'a> {
     pub v: &'a Vault,
@@ -25,7 +25,6 @@ fn icon(name: &str) -> Markup {
         "back" => "M19 12H5M12 5L5 12L12 19",
         "download" => "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
         "refresh" => "M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5M4 14a8 8 0 0 0 14 4l3-3m0 5v-5h-5",
-        "profile" => "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 7 0 0 1 16 0",
         "home" => "M3 10 12 3 21 10V20H15V14H9V20H3Z",
         "agents" => {
             "M8 8a3 3 0 1 0 0-6 3 3 0 1 0 0 6ZM5 22a3 3 0 1 0 0-6 3 3 0 1 0 0 6ZM19 17a3 3 0 1 0 0-6 3 3 0 1 0 0 6ZM7 8 5.5 16M10.5 7 17 12M8 18 16 15"
@@ -51,7 +50,7 @@ fn shell(title: &str, owner: Option<&Screen>, content: Markup) -> String {
  @else{a class="quiet" href="https://github.com/smad-bro/thumper" rel="noreferrer"{"GitHub"(icon("external"))}}}
  main{(content)}
  @if let Some(s)=owner{nav aria-label="Dashboard"{
- @for (path,label,i) in [("/","Overview","home"),("/reports","Reports","reports"),("/agents","Agents","agents"),("/profile","Profile","profile"),("/google","Health","pulse")]{
+ @for (path,label,i) in [("/","Overview","home"),("/agents","Agents","agents"),("/google","Health","pulse")]{
  a href=(path) aria-current=[(path==s.view || (path!="/" && s.view.starts_with(&format!("{path}/"))) || (path=="/agents" && s.view=="/issued")).then_some("page")]{(icon(i))(label)}
  }
  }}
@@ -137,12 +136,7 @@ pub fn problem(code: &str) -> String {
         "session" | "origin_denied" => {
             "Sign in again on the same device and start from your dashboard."
         }
-        "profile" => {
-            "Check the length of your profile and goals and the units for body details. Go back and try again."
-        }
-        "empty_access" => {
-            "Choose personal context or at least one health option and category before connecting an agent."
-        }
+        "empty_access" => "Choose a health access option and at least one category.",
         "agent_setup" => {
             "This setup expired, was canceled or has not passed the test. Open Agents to resume or start again."
         }
@@ -225,9 +219,9 @@ impl Screen<'_> {
             @for a in self.v.agents.iter().take(MAX_KEYS){
                 a class="agent-link" href=(format!("/agents/{}",a.id())){
                     span class="glyph" data-used=[self.used.contains_key(a.id()).then_some("yes")]{(connect::mark(&a.kind))}
-                    span class="name"{strong{(a.name)}
+                    span class="name"{strong{(a.display_name())}
                     small{@if let Some(grant)=&a.oauth{(grant.status(timestamp())) " · "}@if let Some(at)=self.used.get(a.id()){"Last used "(when(*at,self.v.offset))}@else{"No requests yet"}}
-                    small{(profile::summary(a.access))}}
+                    small{(access::summary(a.access))}}
                     (icon("arrow"))
                 }
             }
@@ -254,23 +248,23 @@ pub fn agent_page(s: &Screen, a: &crate::vault::Agent, saved: bool, connected: b
         html! {
             div class="agent-view"{
                 a class="back" href="/agents"{(icon("back"))"Agents"}
-                h1 class="app-title"{(connect::mark(&a.kind)) span{(a.name)}}
+                h1 class="app-title"{(connect::mark(&a.kind)) span{(a.display_name())}}
                 @if connected{p class="success" role="status"{"Connection verified. Agent saved."}}
                 div class="split"{
                     section{
                         h2{"Access"}
                         form action="/setup/access" id="access-form" method="post"{
                             (s.fields())input name="id" type="hidden" value=(a.id());
-                            (profile::permissions("",a.access))
-                            (profile::guide())
+                            (access::permissions("",a.access))
+                            (access::guide())
                             button class="primary save"{"Save access"(icon("check"))}
-                            @if saved{p role="status" id="profile-status"{"Access saved."}}
+                            @if saved{p role="status" id="access-status"{"Access saved."}}
                         }
                         @if a.kind=="Muse"{
                             details class="ledger" open[saved]{
                                 summary{"Refresh Muse tools"}
                                 p{"Copy this message into your existing Muse chat."}
-                                (copy("refresh-tools","Discovery only","Refresh Thumper using the saved credential and User-Agent Thumper-Muse/1.0. Only initialize and list tools. Do not read any personal data. For future health questions, choose the relevant metric and use any shared context and baseline as data."))
+                                (copy("refresh-tools","Discovery only","Refresh Thumper using the saved credential and User-Agent Thumper-Muse/1.0. Only initialize and list tools. Do not read any personal data. For future health questions, choose the relevant metric and use the baseline when available."))
                             }
                         }
                     }
@@ -279,10 +273,10 @@ pub fn agent_page(s: &Screen, a: &crate::vault::Agent, saved: bool, connected: b
                         @if let Some(grant)=&a.oauth {p{"OAuth · "(grant.status(timestamp()))}}
                         @if let Some(at)=s.used.get(a.id()){p{"Last used "(when(*at,v.offset))}}@else{p{"No requests yet."}}
                         @if let Some(at)=a.access_updated{small{"Access updated "(when(at,v.offset))}}
-                        a class="button detail-link" href=(format!("/reports?agent={}",a.id())){"View usage"(icon("arrow"))}
+                        a class="button detail-link" href=(format!("/?agent={}",a.id())){"View usage"(icon("arrow"))}
                         details class="ledger"{
                             summary{"Connection setup"}
-                            small{(a.kind)" · ID "(a.id())}
+                            small{(crate::agents::find(&a.kind).map_or(a.kind.as_str(),|app|app.label()))" · ID "(a.id())}
                             @if a.created>0{small{"Created "(when(a.created,v.offset))}}
                             (connect::handoff(&a.kind,s.origin,a.id()))
                             @if a.oauth.is_none(){
@@ -294,7 +288,7 @@ pub fn agent_page(s: &Screen, a: &crate::vault::Agent, saved: bool, connected: b
                         details class="ledger"{
                             summary{@if a.oauth.is_some(){"Revoke access"}@else{"Revoke key"}}
                             form method="post" action="/setup/revoke"{(s.fields())input type="hidden" name="id" value=(a.id());
-                            label class="check"{input type="checkbox" required;"Stop access and remove usage totals for "(a.name)}
+                            label class="check"{input type="checkbox" required;"Stop access and remove usage totals for "(a.display_name())}
                             button class="danger"{@if a.oauth.is_some(){"Revoke access"}@else{"Revoke key"}}}
                         }
                     }
@@ -389,7 +383,7 @@ fn google(s: &Screen) -> Markup {
     @if v.linked(){
     details class="ledger"{summary{"Disconnect Google Health"}form method="post" action="/setup/disconnect"{
     (s.fields())p{"Remove local Google credentials and revoke access for all agents. Also remove access in "(external("Google connections","https://myaccount.google.com/connections"))"."}
-    label class="check"{input name="confirm" value="yes" type="checkbox" required;"Delete my profile, revoke all agent access and disconnect"}
+    label class="check"{input name="confirm" value="yes" type="checkbox" required;"Revoke all agent access and disconnect"}
     button class="danger"{"Disconnect"}
     }}
     }
@@ -398,7 +392,7 @@ fn google(s: &Screen) -> Markup {
 fn external(text: &str, url: &str) -> Markup {
     html! {a href=(url) target="_blank" rel="noopener noreferrer"{(text)(icon("external"))}}
 }
-pub fn dashboard(s: Screen, days: i64, report: Option<&crate::reports::Report>) -> String {
+pub fn dashboard(s: Screen, report: Option<&crate::reports::Report>) -> String {
     let v = s.v;
     let url = format!("{}/mcp", s.origin);
     let rest = format!("{}/v1/summary?days=7", s.origin);
@@ -418,7 +412,6 @@ pub fn dashboard(s: Screen, days: i64, report: Option<&crate::reports::Report>) 
             p{small{"You’ll need your Google account and a Google Cloud project."}}
             }}},
         ),
-        "/profile" | "/profile/saved" => ("My profile", profile::page(&s)),
         "/agents/new" => ("Add agent", connect::picker(&s)),
         "/agents" => (
             "Agents",
@@ -434,7 +427,7 @@ pub fn dashboard(s: Screen, days: i64, report: Option<&crate::reports::Report>) 
                 }
             }},
         ),
-        _ => ("Overview", overview::page(&s, days, report)),
+        _ => ("Overview", overview::page(&s, report)),
     };
     shell(title, Some(&s), body)
 }
@@ -465,14 +458,14 @@ pub fn consent(
         None,
         html! {
             section class="narrow approval"{
-                h1 class="app-title"{(connect::mark(&a.kind)) span{"Allow "(a.name)"?"}}
+                h1 class="app-title"{(connect::mark(&a.kind)) span{"Allow "(a.display_name())"?"}}
                 @if in_setup {
                     p{"After approval, return to Thumper to test and save. Only then can this agent read the following for up to 30 days."}
                 } @else {
                     p{"This connection can read the following for up to 30 days."}
                 }
-                strong{(profile::summary(a.access))}
-                (profile::guide())
+                strong{(access::summary(a.access))}
+                (access::guide())
                 @if a.kind=="ChatGPT" {p{"This plugin can also be used by Dots and other apps on your ChatGPT account."}}
                 @if a.kind=="Claude Duet"{p{"This connector may be shared across Claude and Duet."}}
                 p{"Approve only if you just added Thumper in your own app. The app may keep results. Revoke access anytime in Agents."}
@@ -548,7 +541,6 @@ mod tests {
                     revision: "rev",
                     used: &BTreeMap::new(),
                 },
-                7,
                 None,
             )
         };

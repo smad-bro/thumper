@@ -1,14 +1,14 @@
 # Thumper
 
-**Google Health for AI agents.** Ask Muse, ChatGPT Dots, Grok Bot or Claude Duet about your Fitbit or Pixel Watch. Thumper runs in your Cloudflare account and gives each connection only the read access you choose.
+**Google Health v4 for AI agents.** Ask Muse, ChatGPT Dots, Grok Bot or Claude Duet about your Fitbit or Pixel Watch. Thumper runs in your Cloudflare account and gives each connection only the read access you choose.
 
 > How did I sleep last night compared with my usual week?
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/smad-bro/thumper)
 
-[Setup](#1-deploy-to-cloudflare) · [Agent permissions](docs/guide.md#agent-permissions) · [Reports](docs/guide.md#reports) · [Troubleshooting](docs/guide.md#troubleshooting) · [Releases](https://github.com/smad-bro/thumper/releases)
+[Setup](#1-deploy-to-cloudflare) · [Agent permissions](docs/guide.md#agent-permissions) · [Usage](docs/guide.md#usage) · [Troubleshooting](docs/guide.md#troubleshooting) · [Releases](https://github.com/smad-bro/thumper/releases)
 
-![Sample overview showing recent access for Muse, ChatGPT & Dots, Grok Bot and Claude & Duet, with seven days of requests](docs/dashboard.png)
+![Sample overview showing recent access for Muse, ChatGPT Dots, Grok Bot and Claude Duet, with seven days of requests](docs/dashboard.png)
 
 ## 1. Deploy to Cloudflare
 
@@ -32,16 +32,16 @@ In [Google’s Testing mode](https://developers.google.com/health/setup#token_be
 
 ## 3. Connect your agent
 
-1. Open **Agents → Add agent**. Under **What this agent can read**, choose permissions. Daily readings and history are on by default. Profile and comparisons are off.
+1. Open **Agents → Add agent**. Under **What this agent can read**, choose permissions. Daily readings and history are on by default. Comparisons are off.
 2. Choose an app. Thumper shows its instructions first. Use the button there to open the app when you’re ready.
 3. Ask the app to **“List Thumper’s tools without reading any data.”** Return to Thumper and select **Test connection → Save agent**. Personal data stays private until you save.
 
 | Agent | How to connect |
 | --- | --- |
 | Muse | Copy the setup message and open Muse. Put the one-time key in the secure **Connect** form. Never paste it into chat. |
-| ChatGPT & Dots | Add a custom MCP server in Plugins and sign in with OAuth. |
+| ChatGPT Dots | Add a custom MCP server in Plugins and sign in with OAuth. |
 | Grok Bot | Add a custom MCP connector under Connect apps and choose OAuth. |
-| Claude & Duet | Add a custom web connector and choose automatic registration. |
+| Claude Duet | Add a custom web connector and choose automatic registration. |
 | Codex, Gemini, Hermes Agent, OpenBot | Sign in with OAuth. No API key needed. |
 | Mistral Vibe, VS Code, Cursor, LM Studio | Follow the app’s instructions for using a key. |
 
@@ -49,11 +49,9 @@ Dots and Duet can share their parent app’s permissions and usage report where 
 
 ## After setup
 
-- **Overview** — See which agents received readings, which only checked the connection and what needs attention.
-- **Profile** — Save your routine and goals once.
-- **Agents** — Add another agent, edit permissions, enable **Baseline & changes** or revoke access.
-- **Reports → Usage** — View 7 or 30 days of requests by agent and tool, or download a CSV.
-- **Reports → Data updates → Check now** — See the latest readings and record dates. Device sync time is unavailable.
+- **Overview** — See who received readings, filter 7 or 30 days of usage by agent, expand tool totals or download a CSV. Select **Latest readings → Check now** to see record dates.
+- **Agents** — Add a connection, change health permissions or revoke access.
+- **Health** — Check Google Health, renew access or disconnect.
 
 Thumper fetches readings on demand and doesn’t save them. Agents may keep what you share.
 

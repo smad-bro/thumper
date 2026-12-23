@@ -1,6 +1,6 @@
 //! The browser session cannot authorize REST or MCP. Agent keys cannot open the dashboard.
 use super::*;
-use crate::sharing::Profile;
+
 use crate::{
     ui,
     vault::{
@@ -65,8 +65,8 @@ pub fn is_page(path: &str) -> bool {
         "/" | "/agents"
             | "/agents/new"
             | "/oauth/authorize"
-            | "/profile"
             | "/reports"
+            | "/profile"
             | "/reports/updates"
             | "/reports.csv"
             | "/google"
@@ -423,22 +423,6 @@ pub async fn handle(
     {
         return Err(STALE);
     }
-    // The overview never contacts Google. A counter outage must leave the
-    // rest of the dashboard usable, especially access management and revocation.
-    let days = if path == "/"
-        && url
-            .query_pairs()
-            .any(|(key, value)| key == "days" && value == "30")
-    {
-        30
-    } else {
-        7
-    };
-    let overview = if path == "/" && v.linked() && !v.agents.is_empty() {
-        usage::load(db, &v, days, "").await.ok()
-    } else {
-        None
-    };
     let render = |v: &Vault, view: &str, used: &BTreeMap<String, i64>, issued: Option<&str>| {
         page(ui::dashboard(
             ui::Screen {
@@ -451,8 +435,7 @@ pub async fn handle(
                 issued,
                 has_login: can_login(v, env),
             },
-            days,
-            overview.as_ref(),
+            None,
         ))
     };
     match path {
@@ -577,7 +560,7 @@ pub async fn handle(
             save(db, &key, &v, &prior).await?;
             redirect("/google")
         }
-        "/reports" | "/reports.csv" | "/reports/updates" | "/setup/latest" if v.linked() => {
+        "/" | "/reports" | "/reports.csv" | "/reports/updates" | "/setup/latest" if v.linked() => {
             let query: Fields = url.query_pairs().into_owned().collect();
             let updates = matches!(path, "/reports/updates" | "/setup/latest");
             let days = match query.get("days").map(String::as_str) {
@@ -589,6 +572,28 @@ pub async fn handle(
             let selected = query.get("agent").map(String::as_str).unwrap_or("");
             if !selected.is_empty() && (updates || !v.agents.iter().any(|a| a.id() == selected)) {
                 return Err(BAD);
+            }
+            // The old reports URL remains a bookmark for the same dashboard.
+            // Counters are optional here, so access management survives a reporting outage.
+            if matches!(path, "/" | "/reports") {
+                let report = if v.agents.is_empty() {
+                    None
+                } else {
+                    usage::load(db, &v, days, selected).await.ok()
+                };
+                return page(ui::dashboard(
+                    ui::Screen {
+                        v: &v,
+                        view: "/",
+                        origin: &origin,
+                        csrf: &s.csrf,
+                        revision: &revision,
+                        used: &BTreeMap::new(),
+                        issued: None,
+                        has_login: can_login(&v, env),
+                    },
+                    report.as_ref(),
+                ));
             }
             let mut report = usage::load(db, &v, days, selected).await?;
             if path == "/reports.csv" {
@@ -613,14 +618,10 @@ pub async fn handle(
                 report.freshness = Some(usage::latest(&v).await?);
             }
             let used = uses(db).await?;
-            page(ui::report_page(
+            page(ui::readings_page(
                 &ui::Screen {
                     v: &v,
-                    view: if updates {
-                        "/reports/updates"
-                    } else {
-                        "/reports"
-                    },
+                    view: "/",
                     origin: &origin,
                     csrf: &s.csrf,
                     revision: &revision,
@@ -693,16 +694,7 @@ pub async fn handle(
                 url.query() == Some("connected=1"),
             ))
         }
-        "/setup/profile" if v.linked() => {
-            let profile = Profile::parse(&fields).ok_or(Fault(400, "profile"))?;
-            if field("profile_only")? != "yes" {
-                return Err(STALE);
-            }
-            v.profile_updated = Some(now());
-            v.profile = profile;
-            save(db, &key, &v, &prior).await?;
-            redirect("/profile?saved=1")
-        }
+        "/profile" | "/setup/profile" => Err(Fault(404, "not_found")),
         "/setup/issue" => {
             if v.at_capacity() {
                 return Err(Fault(409, "agent_limit"));
@@ -717,7 +709,7 @@ pub async fn handle(
                     let base = crate::agents::find(kind).map_or(kind, |a| a.label());
                     let mut label = base.to_owned();
                     for i in 2..=vault::MAX_KEYS + 1 {
-                        if !v.connections().any(|a| a.name == label) {
+                        if !v.connections().any(|a| a.display_name() == label) {
                             break;
                         }
                         label = format!("{base} {i}");
@@ -725,7 +717,7 @@ pub async fn handle(
                     label
                 });
             let access = Access::parse(&fields, "").ok_or(STALE)?;
-            if !access.profile() && !access.readings_enabled() && !access.comparisons() {
+            if !access.readings_enabled() && !access.comparisons() {
                 return Err(Fault(400, "empty_access"));
             }
             let token = v
@@ -786,16 +778,6 @@ pub async fn handle(
             usage::remove(db, None).await?;
             cookie("", 0)
         }
-        "/profile" => render(
-            &v,
-            if url.query() == Some("saved=1") {
-                "/profile/saved"
-            } else {
-                path
-            },
-            &uses(db).await?,
-            None,
-        ),
         "/" => render(&v, path, &BTreeMap::new(), None),
         "/agents" | "/agents/new" | "/google" => render(&v, path, &uses(db).await?, None),
         _ => Err(Fault(404, "not_found")),

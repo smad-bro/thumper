@@ -1,6 +1,6 @@
 [package]
 name = "thumper"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 publish = false
 description = "Private, read-only Google Health tools for personal agents on Cloudflare Workers"

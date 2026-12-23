@@ -1,6 +1,6 @@
 # Security
 
-Use a dedicated deployment for one Google account. Dashboard connections can read only their approved categories and profile fields. The standalone terminal deployment gives every key access to all supported readings. The endpoint is reachable over the Internet and protected by bearer authentication. Do not deploy a public, unauthenticated proxy or let other people use your instance.
+Use a dedicated deployment for one Google account. Dashboard connections can read only their approved health categories. The standalone terminal deployment gives every key access to all supported readings. The endpoint is reachable over the Internet and protected by bearer authentication. Do not deploy a public, unauthenticated proxy or let other people use your instance.
 
 ## Dashboard deployments
 
@@ -49,9 +49,9 @@ The rate limiter permits approximately 30 authenticated calls per minute per Clo
 
 ## Per-key permissions
 
-The Worker evaluates the authenticated connection on each request. It filters discovery, OpenAPI and Google requests and projects profile fields individually. Treat user-entered text as untrusted data. Agent instructions are guidance. Server checks enforce data access. Daily access allows computation of historical statistics. Comparison access includes yesterday’s value and cannot prevent a client from retaining earlier results.
+The Worker evaluates the authenticated connection on each request. It filters tool discovery, OpenAPI and requests to Google by permission. Agent instructions are guidance. Server checks enforce data access. Daily access allows computation of historical statistics. Comparison access includes yesterday’s value and cannot prevent a client from retaining earlier results.
 
-Dashboard upgrades read older keys with their original daily access. Profile sharing and comparisons require explicit grants. After a save the encrypted document uses `scoped_agents` so older Workers that require `agents` cannot silently ignore restrictions. Use a permission-aware version when redeploying. The separate terminal installation has no owner profile or per-key settings.
+Dashboard upgrades read older keys with their original daily access. Comparisons require explicit permission. A legacy profile-only grant has no health permissions. After a save the encrypted document uses `scoped_agents` so older Workers that require `agents` cannot silently ignore restrictions. Use a permission-aware version when redeploying. The separate terminal installation has no per-key settings.
 
 ## Owner-only activity reports
 

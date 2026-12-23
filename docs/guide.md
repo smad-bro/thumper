@@ -1,6 +1,6 @@
 # Thumper guide
 
-[Browser setup](../README.md#1-deploy-to-cloudflare) · [Agent permissions](#agent-permissions) · [Reports](#reports) · [Troubleshooting](#troubleshooting) · [API](#api) · [Development](#development)
+[Browser setup](../README.md#1-deploy-to-cloudflare) · [Agent permissions](#agent-permissions) · [Usage](#usage) · [Troubleshooting](#troubleshooting) · [API](#api) · [Development](#development)
 
 ## Open an agent
 
@@ -12,9 +12,9 @@ Go to **Agents → Add agent**. Review **What this agent can read** and optional
 2. Ask the app to **“List Thumper’s tools without reading my data.”** With daily readings enabled, look for `get_health`. For REST, send an authenticated `GET /healthz` from the tool.
 3. Return to Thumper and choose **Test connection**. Thumper checks for a successful tool list or REST check from this connection. Review the permissions, then choose **Save agent** to enable access.
 
-![Example Claude and Duet setup with the app launch, access summary and connection test](connect.png)
+![Example Claude Duet setup with the app launch, access summary and connection test](connect.png)
 
-**Interrupted setup?** Go to **Agents → Finish setup** within 30 minutes. You can resume or cancel. A lost key cannot be displayed again. Cancel that setup and start a new one. If the test is still waiting, refresh the tool list in the app and retry. The test checks the connection without reading your profile or health data.
+**Interrupted setup?** Go to **Agents → Finish setup** within 30 minutes. You can resume or cancel. A lost key cannot be displayed again. Cancel that setup and start a new one. If the test is still waiting, refresh the tool list in the app and retry. The test checks the connection without reading your health data.
 
 ### Sign in with Thumper
 
@@ -22,8 +22,8 @@ Use the **full MCP URL** shown in Thumper, including the connection ID. Choose *
 
 | App | Finish setup |
 | --- | --- |
-| [ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) & [Dots](https://help.openai.com/en/articles/20001529-dots-privacy-security-and-safety-faqs) | In Plugins, add a custom MCP server named Thumper. Paste the URL, review the tools and connect. Open Dots to use the shared plugin. |
-| [Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) & [Duet](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities) | Add a custom web connector named Thumper with the copied URL. Choose Sign in now and Register automatically. Open Duet to use the connector where supported. |
+| [ChatGPT Dots](https://help.openai.com/en/articles/20001529-dots-privacy-security-and-safety-faqs) | In [ChatGPT Plugins](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt), add a custom MCP server named Thumper. Paste the URL, review the tools and connect. Open Dots to use the shared plugin. |
+| [Claude Duet](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities) | Add a custom web connector named Thumper with the copied URL. Choose Sign in now and Register automatically. Open Duet to use the connector where supported. |
 | [Codex](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) | In Settings → MCP servers, add a Streamable HTTP server named Thumper with the copied URL. Select Authenticate. |
 | [Gemini](https://support.google.com/gemini/answer/17209137) | In Connected Apps → Custom apps, add Thumper with the copied URL. Google limits availability by account and region. |
 | [Hermes Agent](https://hermesagent.com/docs/reference/mcp-config-reference) or [OpenBot](https://github.com/openbot-hub/openbot/blob/main/packages/contracts/src/mcp-install-links.ts) | Confirm the prefilled server, then sign in. The installer receives only the server address and public settings. |
@@ -57,17 +57,14 @@ For an existing connection, open **Agents**, choose the agent and select **Save 
 
 | Permission | What the agent can read |
 | --- | --- |
-| About me | Your preferred name, routine and time offset |
-| Goals | The goals you entered in your profile |
-| Body details | Your age, height and weight, if provided |
 | Daily readings | Current and historical data for the selected categories |
 | Baseline & changes | Yesterday’s values and comparisons with the previous 28 days, even if daily readings are off |
 
-**Example** — To ask “How did my sleep compare with a typical night?”, enable **Sleep** and **Baseline & changes**. Clear **Activity** and **Heart & vitals**. To share a bedtime goal too, save it under **Profile** and enable **Goals** for that agent.
+**Example** — To ask “How did my sleep compare with a typical night?”, enable **Sleep** and **Baseline & changes**. Clear **Activity** and **Heart & vitals**.
 
-![Sample Muse permissions for sleep, comparisons, goals and profile information](access.png)
+![Sample Muse permissions for daily readings across all three health categories](access.png)
 
-Shared profile fields and relevant comparisons travel with health responses automatically. The agent decides when to call a tool. Agents with daily history can calculate their own averages. Removing access stops future requests for that data. An agent may keep earlier results.
+If you enable comparisons, Thumper includes relevant baselines with readings automatically. The agent decides when to call a tool. Agents with daily history can calculate their own averages. Removing access stops future requests for that data. An agent may keep earlier results.
 
 ### How comparisons work
 
@@ -75,19 +72,18 @@ Thumper calculates a median for steps, main sleep duration by local wake date, r
 
 To stop all access for an agent, choose **Revoke access** or **Revoke key**. This also deletes its usage totals. For full removal, see [Privacy and deletion](../PRIVACY.md#stop-sharing-or-remove-data).
 
-## Reports
+## Usage
 
-**Overview** puts agents that received readings or comparisons first, ordered by the most recent return. **Checks only** means the agent only made connection requests in the selected period. Select a chart point for completed, partial and failed counts. The 7-day view shows daily totals. The 30-day view groups five days per point. These views use existing counters and make no requests to Google.
+**Overview** combines agent access and usage reports. Agents that received health data appear first. **Checks only** means the agent only checked its connection in this period.
 
-**Usage** shows 7 or 30 days of requests. Select an agent to filter the chart. Expand a tool for the last request, errors, partial results and MCP or REST counts. **Download CSV** exports daily totals for the current selection.
+- Select **All agents** or one connection and choose **7 days** or **30 days**. Select a point to see the count and average response time. Points cover one day in the weekly view and five days in the monthly view.
+- Expand a row in **Usage by tool** for the last request and MCP or REST totals. **Activity** shows the last request and when Thumper last shared health data. Expand **Daily totals** for individual days.
+- **Download CSV** exports daily totals for the current selection, including outcome counts. Each authenticated request after setup counts once, even if it covers several metrics. Reporting retains 30 calendar days. Approximate last use stays visible until you revoke access.
+- **Latest readings → Check now** queries Google for the last seven days. Only you see the results. The record date may differ from your tracker’s sync time.
 
-![Sample seven-day report with 65 requests grouped by agent and tool](reports.png)
+## Upgrading to v0.8
 
-One authenticated API request counts once, even if it covers multiple metrics. Tool discovery counts as a connection check. Completed requests can return no records. A partial result means some requested data was unavailable. The average time measures Worker processing, excluding report updates and the network trip to the client.
-
-Totals start when reporting is deployed. They exclude tests before saving and failed authentication and expire after 30 calendar days. The approximate last successful use of an active key remains visible until you revoke it.
-
-**Data updates** shows the last Google verification, profile edit, agent request and time wearable data was returned to agents. **Check now** queries the last seven days for each metric. Only you see those results. A record date can differ from the tracker’s sync time.
+Refresh tool discovery in your agent. Thumper now shares only permitted Google Health data and optional comparisons. The former profile tool and endpoint are gone. A connection that previously had only profile access receives no readings. Choose its health permissions in **Agents** if needed.
 
 ## Troubleshooting
 
@@ -104,7 +100,7 @@ Open your Worker’s **Settings** and add `SETUP_PASSWORD` as a secret, then dep
 - **Expired page** — Reopen your Worker and restart the connection. Dashboard sessions last 30 minutes. A pending Google authorization lasts 10 minutes.
 - **Expired access** — Open **Health → Renew Google Health** and use the same account. [Testing access lasts seven days](https://developers.google.com/health/setup#token_behavior_during_testing). Review [Google’s verification guide](https://developers.google.com/health/app-verification) before changing the publishing status.
 
-On the **Health** page, **Test connection** checks the Google Health identity without requesting measurements. To switch accounts, disconnect first. Disconnecting removes the profile, keys and usage totals. To replace only the web client, save it under **Health** for the next renewal.
+On the **Health** page, **Test connection** checks the Google Health identity without requesting measurements. To switch accounts, disconnect first. Disconnecting removes keys and usage totals. To replace only the web client, save it under **Health** for the next renewal.
 
 ### Signing in again
 
@@ -125,20 +121,19 @@ OAuth apps use `POST /mcp/{connection-id}` on your own HTTPS Worker. The initial
 
 For API keys, put the key in the client’s secure bearer field or use a protected `Authorization: Bearer <key>` header. Never put the key in a URL.
 
-When adding an agent through the dashboard, verify the connection and save it before requesting any data. For MCP with an API key, choose **Streamable HTTP** and use `POST /mcp`. For REST, authenticated `GET /openapi.json` lists the routes available to the key. Tool discovery returns descriptions without reading health or profile data.
+When adding an agent through the dashboard, verify the connection and save it before requesting any data. For MCP with an API key, choose **Streamable HTTP** and use `POST /mcp`. For REST, authenticated `GET /openapi.json` lists the routes available to the key. Tool discovery returns descriptions without reading health data.
 
 | MCP tool | REST example | Result |
 | --- | --- | --- |
 | `get_health` | `GET /v1/summary?days=7` | Selected daily readings |
-| `get_profile` | `GET /v1/profile` | Shared profile fields, without contacting Google |
 | `get_baseline` | `GET /v1/baseline` | Personal medians, units and days observed |
 | `get_insights` | `GET /v1/insights` | Yesterday’s values and changes from those medians |
 
-For `get_health`, provide a `metric` and optionally `days` and `until`. For REST, use `GET /v1/{metric}` with the same optional query parameters. The three other tools and routes take no arguments.
+For `get_health`, provide a `metric` and optionally `days` and `until`. For REST, use `GET /v1/{metric}` with the same optional query parameters. The two other tools and routes take no arguments.
 
 - `days` accepts 1–30. The default is one day, or seven for `trends`.
 - `until` is the inclusive last date in `YYYY-MM-DD`, defaulting to today. Update **Health → Time offset** when your local UTC offset changes. The `today` alias accepts only today.
-- Grouped metrics include only permitted signals. Shared profile fields appear in `context`. For supported signals, `baseline` uses the earlier of yesterday and the requested end date as the comparison day.
+- Grouped metrics include only permitted signals. For supported signals, `baseline` uses the earlier of yesterday and the requested end date as the comparison day.
 
 | Metric | Data |
 | --- | --- |
@@ -178,4 +173,4 @@ The dashboard serves these files locally. Product names and marks belong to thei
 
 [Meta Muse app icon](https://muse.ai/images/landing/brand/muse-app-icon.svg) · [Claude icon](https://claude.com/icon.svg) · [Mistral brand mark](https://mistral.ai/brand/) · [VS Code brand kit](https://code.visualstudio.com/brand) · [Cursor icon](https://cursor.com/marketing-static/favicon.svg) · [LM Studio icon](https://lmstudio.ai/assets/marketing/logo-192x192.png) · [MCP site icon](https://modelcontextprotocol.io/)
 
-[ChatGPT icon](https://chatgpt.com/cdn/assets/startup-v2/optimized/assets/favicon-180x180.9e0103ce69.png) · [Codex desktop app](https://openai.com/codex/) · [Gemini icon](https://www.gstatic.com/lamda/images/gemini_sparkle_4g_512_lt_f94943af3be039176192d.png) · [Hermes Agent icon](https://hermesagent.com/assets/hermes-agent/icon.png) · [OpenBot icon](https://openbot.run/apple-touch-icon.png) · [Grok icon](https://grok.com/grok-marketing-site/favicon.svg)
+[ChatGPT Dots mark](https://openai.com/index/introducing-dots/) (the final frame of the [official animation](https://cdn.openai.com/ctf-cdn/dots/media/dots-intro-fallback-7266f4c2d3206953.webp)) · [Claude Duet app icon](https://claude.com/resources/articles/claude-duet-waitlist-lifted) · [Codex desktop app](https://openai.com/codex/) · [Gemini icon](https://www.gstatic.com/lamda/images/gemini_sparkle_4g_512_lt_f94943af3be039176192d.png) · [Hermes Agent icon](https://hermesagent.com/assets/hermes-agent/icon.png) · [OpenBot icon](https://openbot.run/apple-touch-icon.png) · [Grok icon](https://grok.com/grok-marketing-site/favicon.svg)

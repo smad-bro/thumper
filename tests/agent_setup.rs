@@ -82,3 +82,33 @@ fn older_connections_survive_and_every_draft_reserves_a_slot() {
         "Existing"
     );
 }
+
+#[test]
+fn product_names_and_icons_are_consistent_for_earlier_setups() {
+    let mut v = linked();
+    for (kind, old, new, icon) in [
+        (
+            "ChatGPT",
+            "ChatGPT & Dots",
+            "ChatGPT Dots",
+            "/logos/dots.png",
+        ),
+        (
+            "Claude Duet",
+            "Claude & Duet",
+            "Claude Duet",
+            "/logos/duet.svg",
+        ),
+    ] {
+        let app = thumper::agents::find(kind).unwrap();
+        assert_eq!(app.label(), new);
+        assert_eq!(app.logo.unwrap().0, icon);
+        v.begin_setup(old, kind, 1, Access::readings()).unwrap();
+        let a = &mut v.setups.last_mut().unwrap().agent;
+        assert_eq!(a.display_name(), new);
+        a.name = format!("{old} 2");
+        assert_eq!(a.display_name(), format!("{new} 2"));
+        a.name = format!("{old} for work");
+        assert_eq!(a.display_name(), a.name);
+    }
+}

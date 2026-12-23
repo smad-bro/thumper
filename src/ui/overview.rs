@@ -1,7 +1,7 @@
 //! The overview uses owner-only counters. It never queries the wearable or reveals values.
 use super::*;
 use crate::{
-    reports::{self, Report, Totals},
+    reports::{Report, SECONDS, date, day},
     vault::Agent,
 };
 use std::cmp::Reverse;
@@ -11,7 +11,7 @@ fn relative(at: i64, now: i64, offset: i32) -> String {
     let Some(t) = chrono::DateTime::from_timestamp(at + 60 * i64::from(offset), 0) else {
         return String::new();
     };
-    let age = reports::day(now, offset) - reports::day(at, offset);
+    let age = day(now, offset) - day(at, offset);
     match age {
         0 => t.format("Today, %H:%M").to_string(),
         1 => t.format("Yesterday, %H:%M").to_string(),
@@ -21,13 +21,40 @@ fn relative(at: i64, now: i64, offset: i32) -> String {
 fn count(n: i64) -> String {
     format!("{n} {}", if n == 1 { "request" } else { "requests" })
 }
-fn report_url(days: i64) -> String {
-    format!("/reports?days={days}")
+fn range(days: i64, selected: &str) -> String {
+    if !selected.is_empty() {
+        format!("/?days={days}&agent={selected}")
+    } else if days == 7 {
+        "/".to_owned()
+    } else {
+        "/?days=30".to_owned()
+    }
 }
 
+fn filters(s: &Screen, r: &Report) -> Markup {
+    html! {
+        div class="filters"{
+            @if s.v.agents.len()>1 || !r.selected.is_empty(){
+                form method="get" action="/" id="agent-filter"{
+                    input type="hidden" name="days" value=(r.days);
+                    select name="agent" aria-label="Filter activity by agent"{
+                        option value="" selected[r.selected.is_empty()]{"All agents"}
+                        @for a in &s.v.agents{option value=(a.id()) selected[r.selected==a.id()]{(a.display_name())}}
+                    }
+                    button type="submit"{"Apply"}
+                }
+            }
+            div class="switch" role="group" aria-label="Activity range"{
+                @for d in [7,30]{
+                    a href=(range(d,&r.selected)) aria-current=[(d==r.days).then_some("true")]{(d)" days"}
+                }
+            }
+        }
+    }
+}
 fn health(v: &Vault, at: i64) -> Markup {
     let expired = v.expires.is_some_and(|t| t <= at);
-    let soon = v.expires.is_some_and(|t| t <= at + reports::SECONDS);
+    let soon = v.expires.is_some_and(|t| t <= at + SECONDS);
     let warn = v.failed || soon;
     html! {
         div class="source-line" {
@@ -49,14 +76,6 @@ fn health(v: &Vault, at: i64) -> Markup {
     }
 }
 
-fn problems(t: &Totals) -> String {
-    match (t.failed, t.partial) {
-        (0, 0) => String::new(),
-        (f, 0) => format!("{f} failed"),
-        (0, p) => format!("{p} partial"),
-        (f, p) => format!("{f} failed · {p} partial"),
-    }
-}
 fn needs_login(a: &Agent, at: i64) -> bool {
     a.oauth.as_ref().is_some_and(|grant| grant.needs_login(at))
 }
@@ -66,26 +85,12 @@ fn attention(v: &Vault, r: &Report) -> Markup {
         .iter()
         .filter(|a| needs_login(a, r.refreshed))
         .collect();
-    let t = &r.total;
-    let total = t.failed + t.partial;
     html! {
         @if !expired.is_empty(){
             a class="attention" href=(if expired.len()==1{format!("/agents/{}",expired[0].id())}else{"/agents".into()}){
                 (icon("alert"))
-                span{@if expired.len()==1{(expired[0].name)" needs a new sign-in"}@else{(expired.len())" agents need a new sign-in"}}
+                span{@if expired.len()==1{(expired[0].display_name())" needs a new sign-in"}@else{(expired.len())" agents need a new sign-in"}}
                 (icon("arrow"))
-            }
-        }
-        @if total>0{
-            a class="attention" href=(report_url(r.days)){
-                (icon("alert"))
-                span{
-                    @if t.failed>0 && t.partial>0 { (t.failed)" failed · "(t.partial)" partial" }
-                    @else if t.failed>0{(count(t.failed))" failed"}
-                    @else{(count(t.partial))" returned partial results"}
-                    " in the last "(r.days)" days"
-                }
-                b{"Review"}(icon("arrow"))
             }
         }
     }
@@ -101,23 +106,18 @@ fn recent(a: &Agent, s: &Screen, r: Option<&Report>, at: i64) -> Markup {
         a class="recent-agent" href=(format!("/agents/{}",a.id())){
             span class="glyph"{(connect::mark(&a.kind))}
             span class="recent-name"{
-                strong{(a.name)}
+                strong{(a.display_name())}
                 @if let Some(read)=reads{
                     small{b{(read.health_kind)" shared"} " · "(relative(read.last_health,at,s.v.offset))}
                 }@else if let (Some(activity),Some(t))=(activity,totals){
                     small{
                         @if activity.checks==hits{"Checks only"}
-                        @else if activity.profiles==hits{"Profile requested"}
-                        @else if t.failed==hits{"Request failed"}
                         @else{"Last request"}
                         " · "(relative(t.last_at,at,s.v.offset))
                     }
                 }@else if waiting{small{"Finish sign-in"}}
                 @else if r.is_some() && !needs_login(a,at){small{"No requests in this period"}}
                 @if needs_login(a,at){small class="warning"{"Sign in again"}}
-                @if let Some(t)=totals.filter(|t|t.failed+t.partial>0){
-                    small class="warning"{(problems(t))}
-                }
             }
             @if hits>0{
                 span class="recent-count"{(hits) small{@if hits==1{"request"}@else{"requests"}}}
@@ -127,7 +127,12 @@ fn recent(a: &Agent, s: &Screen, r: Option<&Report>, at: i64) -> Markup {
     }
 }
 fn directory(s: &Screen, r: Option<&Report>, at: i64) -> Markup {
-    let mut agents: Vec<_> = s.v.agents.iter().collect();
+    let selected = r.map_or("", |r| r.selected.as_str());
+    let mut agents: Vec<_> =
+        s.v.agents
+            .iter()
+            .filter(|a| selected.is_empty() || selected == a.id())
+            .collect();
     agents.sort_by_key(|a| {
         let last = r
             .and_then(|r| r.activity.get(a.id()))
@@ -154,8 +159,7 @@ fn directory(s: &Screen, r: Option<&Report>, at: i64) -> Markup {
 #[derive(Default)]
 struct Bucket {
     calls: i64,
-    failed: i64,
-    partial: i64,
+    elapsed: i64,
     label: String,
     title: String,
 }
@@ -165,8 +169,8 @@ fn buckets(r: &Report) -> Vec<Bucket> {
     let mut buckets = Vec::new();
     for (i, (&day, t)) in r.daily.iter().enumerate() {
         if i % width == 0 {
-            let start = reports::date(day);
-            let end = reports::date(day + width as i64 - 1);
+            let start = date(day);
+            let end = date(day + width as i64 - 1);
             let (label, title) = if width == 1 {
                 (
                     if i == 6 {
@@ -190,8 +194,7 @@ fn buckets(r: &Report) -> Vec<Bucket> {
         }
         if let Some(b) = buckets.last_mut() {
             b.calls += t.calls;
-            b.failed += t.failed;
-            b.partial += t.partial;
+            b.elapsed += t.elapsed;
         }
     }
     buckets
@@ -224,7 +227,7 @@ fn chart(r: &Report) -> Markup {
     let width = groups.len() * 100;
     html! {
         fieldset class="trace"{
-            legend class="visually-hidden"{"Choose an interval to see request outcomes"}
+            legend class="visually-hidden"{"Choose an interval for request volume and average response time"}
             svg class="contours" viewBox=(format!("0 0 {width} 172")) preserveAspectRatio="none" aria-hidden="true" fill="none"{
                 defs{
                     linearGradient id="request-fill" x1="0" y1="0" x2="0" y2="1"{
@@ -244,10 +247,10 @@ fn chart(r: &Report) -> Markup {
             @for (i,b) in groups.iter().enumerate(){
                 @let y=format!("{:.3}%",heights[i] as f64*100./172.);
                 @let id=format!("period-{i}");
-                @let completed=b.calls-b.failed-b.partial;
+                @let latency=if b.calls>0{format!("{} ms avg",b.elapsed/b.calls)}else{"".to_owned()};
                 div class="interval"{
                     input type="radio" name="period" id=(id) checked[i+1==groups.len()]
-                        aria-label=(format!("{}, {}, {completed} completed, {} partial, {} failed",b.title,count(b.calls),b.partial,b.failed));
+                        aria-label=(format!("{}, {}, {latency}",b.title,count(b.calls)));
                     label for=(id){
                         svg width="100%" height="172" aria-hidden="true"{
                             line x1="50%" x2="50%" y1=(y) y2="94%" stroke-dasharray="3 4"{}
@@ -259,9 +262,8 @@ fn chart(r: &Report) -> Markup {
                     }
                     div class="outcome" aria-hidden="true"{
                         b{(b.title)}
-                        span{(completed)" complete"}
-                        span class=[(b.partial>0).then_some("warning")]{(b.partial)" partial"}
-                        span class=[(b.failed>0).then_some("warning")]{(b.failed)" failed"}
+                        span{(count(b.calls))}
+                        @if b.calls>0{span{(latency)}}
                     }
                 }
             }
@@ -274,32 +276,26 @@ fn usage(r: &Report) -> Markup {
         section class="request-trend"{
             div class="section-head"{
                 h2{(count(r.total.calls))}
-                a class="plain-link" href=(report_url(r.days)){"Usage report"(icon("arrow"))}
+                @if r.total.calls>0{a class="plain-link" href=(format!("/reports.csv?days={}&agent={}",r.days,r.selected)){"Download CSV"(icon("download"))}}
             }
             @if r.total.calls>0{
                 @if r.days==30{small class="bucket-caption"{"Five-day totals by start date"}}
                 (chart(r))
             }@else{
                 div class="quiet-period"{(icon("reports"))p{"No requests in the last "(r.days)" days."}
-                @if r.days==7 {a class="plain-link" href="/?days=30"{"Check the last 30 days"(icon("arrow"))}}
+                @if r.days==7 {a class="plain-link" href=(range(30,&r.selected)){"Check the last 30 days"(icon("arrow"))}}
                 }
             }
         }
     }
 }
-pub(super) fn page(s: &Screen, days: i64, r: Option<&Report>) -> Markup {
+pub(super) fn page(s: &Screen, r: Option<&Report>) -> Markup {
     let at = r.map_or_else(timestamp, |r| r.refreshed);
     html! {
         div class="overview"{
             div class="section-head"{
                 h1{"Overview"}
-                @if !s.v.agents.is_empty(){
-                    div class="switch" role="group" aria-label="Activity range"{
-                        @for d in [7,30]{
-                            a href=(if d==7{"/"}else{"/?days=30"}) aria-current=[(d==days).then_some("true")]{(d)" days"}
-                        }
-                    }
-                }
+                @if let Some(r)=r{(filters(s,r))}
             }
             (health(s.v,at))
             @if !s.v.setups.is_empty(){
@@ -315,12 +311,13 @@ pub(super) fn page(s: &Screen, days: i64, r: Option<&Report>) -> Markup {
             }@else{
                 @if let Some(r)=r{(attention(s.v,r))}
                 @else{
-                    a class="attention" href=(report_url(days)){(icon("alert"))span{"Activity is unavailable. Try opening Reports."}(icon("arrow"))}
+                    a class="attention" href="/"{(icon("alert"))span{"Activity is unavailable. Try again."}(icon("arrow"))}
                 }
                 div class="access-overview"{
                     (directory(s,r,at))
                     @if let Some(r)=r{(usage(r))}
                 }
+                @if let Some(r)=r{(super::reports::details(s,r))}
             }
         }
     }
@@ -331,17 +328,24 @@ mod tests {
     use super::*;
     use crate::reports::Row;
     #[test]
+    fn quiet_period_keeps_the_selected_agent() {
+        let r = Report::build(&Vault::default(), 100, 7, "chosen", &[]);
+        let html = usage(&r).into_string();
+        assert!(html.contains("href=\"/?days=30&amp;agent=chosen\""));
+        assert!(!html.contains("href=\"/?days=30\""));
+    }
+    #[test]
     fn monthly_groups_match_the_report_across_months() {
-        let mut r = Report::build(&Vault::default(), 31 * reports::SECONDS, 30, "", &[]);
+        let mut r = Report::build(&Vault::default(), 31 * SECONDS, 30, "", &[]);
         for (i, t) in r.daily.values_mut().enumerate() {
             t.calls = i as i64 + 1;
-            t.failed = 1;
+            t.elapsed = 75;
         }
         let chart = buckets(&r);
         assert_eq!(chart.len(), 6);
         assert_eq!(chart[0].calls, 15);
         assert_eq!(chart[5].calls, 140);
-        assert_eq!(chart[5].failed, 5);
+        assert_eq!(chart[5].elapsed, 375);
         assert_eq!(chart[5].title, "Jan 28 – Feb 1");
     }
     #[test]
@@ -350,7 +354,7 @@ mod tests {
             refresh: "mock".into(),
             ..Default::default()
         };
-        for name in ["Failed", "Checked", "Read"] {
+        for name in ["Quiet", "Checked", "Read"] {
             v.issue(name, "MCP", 0, Access::readings()).unwrap();
         }
         let row = |index: usize, kind: &str, last_at, last_data, failed| Row {
@@ -384,13 +388,18 @@ mod tests {
             issued: None,
             has_login: false,
         };
-        let html = page(&s, 7, Some(&r)).into_string();
-        assert!(html.find(">Read<").unwrap() < html.find(">Failed<").unwrap());
-        assert_eq!(html.matches("Readings shared").count(), 1);
-        assert!(html.contains("Checks only") && html.contains("Request failed"));
-        assert!(html.contains("1 request failed in the last 7 days"));
+        let html = page(&s, Some(&r)).into_string();
         assert!(
-            page(&s, 7, None)
+            html.find("<strong>Read</strong>").unwrap()
+                < html.find("<strong>Quiet</strong>").unwrap()
+        );
+        assert_eq!(html.matches("Readings shared").count(), 1);
+        assert!(html.contains("Checks only") && html.contains("Usage by tool"));
+        assert!(!html.contains("failed") && !html.contains("partial"));
+        assert!(html.contains("Download CSV") && html.contains("Daily totals"));
+        assert!(!html.contains(">Reports<") && !html.contains(">Profile<"));
+        assert!(
+            page(&s, None)
                 .into_string()
                 .contains("Activity is unavailable")
         );

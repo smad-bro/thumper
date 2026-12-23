@@ -1,0 +1,12 @@
+{
+  "main_module": "index.js",
+  "compatibility_date": "2026-12-23",
+  "bindings": [
+    {"name": "LIMITER", "type": "ratelimit", "namespace_id": "7356231", "simple": {"limit": 30, "period": 60}}
+  ],
+  "observability": {
+    "enabled": true,
+    "logs": {"enabled": true, "invocation_logs": false, "head_sampling_rate": 0.01},
+    "traces": {"enabled": true, "head_sampling_rate": 0}
+  }
+}

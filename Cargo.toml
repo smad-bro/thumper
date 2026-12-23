@@ -1,0 +1,27 @@
+[package]
+name = "thumper"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Private, read-only Google Health tools for personal agents on Cloudflare Workers"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde_json = "1"
+url = "2"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+base64 = "0.22"
+sha2 = "0.10"
+subtle = "2"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+worker = "0.9.0"
+futures = "0.3"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

@@ -1,5 +1,6 @@
 //! The browser session cannot authorize REST or MCP. Agent keys cannot open the dashboard.
 use super::*;
+use crate::sharing::Profile;
 use crate::{
     ui,
     vault::{
@@ -32,6 +33,7 @@ pub fn legacy(env: &Env) -> Outcome<Vault> {
         .take(32)
         .enumerate()
         .map(|(i, d)| Agent {
+            access: Access::readings(),
             name: format!("Imported key {}", i + 1),
             kind: "MCP".into(),
             digest: d.trim().into(),
@@ -60,6 +62,7 @@ pub fn is_page(path: &str) -> bool {
         path,
         "/" | "/agents"
             | "/agents/new"
+            | "/profile"
             | "/google"
             | "/thumper.css"
             | "/favicon.svg"
@@ -486,6 +489,15 @@ pub async fn handle(
             save(db, &key, &v, &prior).await?;
             redirect("/google")
         }
+        "/setup/profile" if v.linked() => {
+            let profile = Profile::parse(&fields).ok_or(Fault(400, "profile"))?;
+            for (i, agent) in v.agents.iter_mut().enumerate() {
+                agent.access = Access::parse(&fields, &format!("{i}-")).ok_or(STALE)?;
+            }
+            v.profile = profile;
+            save(db, &key, &v, &prior).await?;
+            redirect("/profile?saved=1")
+        }
         "/setup/issue" => {
             let kind = field("kind")?;
             let name = fields
@@ -503,7 +515,14 @@ pub async fn handle(
                     }
                     label
                 });
-            let token = v.issue(&name, kind, now()).ok_or(Fault(400, "agent"))?;
+            let access = Access::parse(&fields, "").ok_or(STALE)?;
+            if !access.profile() && !access.readings_enabled() && !access.comparisons() {
+                return Err(Fault(400, "empty_access"));
+            }
+            let token = v
+                .issue(&name, kind, now(), access)
+                .ok_or(Fault(400, "agent"))?;
+
             save(db, &key, &v, &prior).await?;
             render(&v, "/issued", &BTreeMap::new(), Some(&token))
         }
@@ -545,6 +564,16 @@ pub async fn handle(
             .await?;
             cookie("", 0)
         }
+        "/profile" => render(
+            &v,
+            if url.query() == Some("saved=1") {
+                "/profile/saved"
+            } else {
+                path
+            },
+            &uses(db).await?,
+            None,
+        ),
         "/" | "/agents" | "/agents/new" | "/google" => render(&v, path, &uses(db).await?, None),
         _ => Err(Fault(404, "not_found")),
     }

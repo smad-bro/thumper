@@ -8,11 +8,17 @@ Thumper's use of information received from Google Health API adheres to the [Goo
 
 The dashboard requests read-only access to wearable activity, sleep and health measurements. The optional JSON importer reads your Google web client file in the browser. Submitting the form sends the ID and secret to your own Worker. Google handles consent. Thumper verifies the linked Google Health identity and keeps its digest so reconnecting cannot silently transfer existing keys to a different account.
 
-The Worker keeps Google credentials, permissions, identity digest, connection metadata, time offset, agent labels and key digests in an encrypted configuration in your D1 database. It also stores temporary encrypted OAuth state, expiring session references and approximate last-request times by key ID. The owner session uses a secure HTTP-only cookie. Keys appear once when created. The separate terminal installation stores credentials locally and in Worker secrets.
+The Worker keeps Google credentials, permissions, identity digest, connection metadata, time offset, agent labels, per-key permissions, optional profile details and goals, and key digests in an encrypted configuration in your D1 database. It also stores temporary encrypted OAuth state, expiring session references and approximate last-request times by key ID. The owner session uses a secure HTTP-only cookie. Keys appear once when created. The separate terminal installation stores credentials locally and in Worker secrets.
 
 Enabling Google sign-in links one owner to the dashboard. That separate sign-in requests OpenID identity and email from Google. Thumper uses Google’s user information endpoint and saves a digest of the account identifier. The sign-in flow uses a short-lived secure cookie. It does not save a sign-in refresh token. Some operators configure their own verified Gmail address as a private Worker secret for the first login.
 
 Choosing an agent creates a key locally on the Worker. The Muse shortcut copies a setup message containing your MCP endpoint to your clipboard and opens Muse. You decide whether to send it. The VS Code link passes your endpoint and a password prompt definition to the application. Neither shortcut contains the key. Your OS or clipboard manager may retain values you copy.
+
+## Your profile and agent access
+
+You control each key under **Profile → Agent access**. About me shares your name, routine and time offset. Goals and body details are independent. Selections apply to future edits too. Clear a field and save to delete it from the active profile. Edits affect subsequent requests. No personal text is sent in setup messages or tool discovery.
+
+Daily readings include selected historical records. Baseline and changes use up to 28 preceding days to compute medians and can expose yesterday’s values even when daily readings are off. Agents with both permissions get relevant baselines automatically in daily responses. Shared profile fields travel with reports and can be requested independently. An agent can retain and combine results over time. Keep secrets out of your profile.
 
 ## What happens when you ask a question
 
@@ -22,4 +28,4 @@ Do not share an agent key until you have reviewed the recipient's policies and c
 
 ## Stop sharing or remove data
 
-Revoke a key in **Agents** and remove the connector. To stop all access, disconnect under **Google Health** and revoke Thumper in [Google account connections](https://myaccount.google.com/connections). Disconnect removes the active grant and keys from the dashboard. For complete removal, delete the Worker, D1 database, unused OAuth clients, imports, old deployment secrets, private files and backups. Providers may retain historical backups under their retention policies. Contact any agent service to remove retained conversations or results. These steps leave original records in Google Health unchanged.
+Revoke a key in **Agents** and remove the connector. To stop all access, disconnect under **Google Health** and revoke Thumper in [Google account connections](https://myaccount.google.com/connections). Disconnect removes the active grant, profile, goals and keys from the dashboard. For complete removal, delete the Worker, D1 database, unused OAuth clients, imports, old deployment secrets, private files and backups. Providers may retain historical backups under their retention policies. Contact any agent service to remove retained conversations or results. These steps leave original records in Google Health unchanged.

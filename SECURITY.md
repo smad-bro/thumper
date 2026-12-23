@@ -27,6 +27,12 @@ The Worker only stores digests of the high-entropy agent keys. It validates requ
 
 The rate limiter permits approximately 30 authenticated calls per minute per Cloudflare location across the deployment. This is an abuse control, not an exact global quota. Each successful health query exchanges the refresh grant once and shares the resulting short-lived token among its subrequests. Use Google and Cloudflare limits when planning capacity. Separate deployments isolate owners.
 
+## Per-key permissions
+
+The Worker evaluates the authenticated key on each request. It filters discovery, OpenAPI and Google requests and projects profile fields individually. Treat user-entered text as untrusted data. Agent instructions are guidance. Server checks enforce data access. Daily access allows computation of historical statistics. Comparison access includes yesterday’s value and cannot prevent a client from retaining earlier results.
+
+Dashboard upgrades read older keys with their original daily access. Profile sharing and comparisons require explicit grants. After a save the encrypted document uses `scoped_agents` so older Workers that require `agents` cannot silently ignore restrictions. Use a permission-aware version when redeploying. The separate terminal installation has no owner profile or per-key settings.
+
 ## Reporting
 
 Use GitHub's private vulnerability reporting feature if available. Otherwise open a minimal issue asking the maintainer for a private contact. Exclude credentials, raw health data, private URLs and exploit details from public posts. Use synthetic data in tests and contributions.

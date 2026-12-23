@@ -1,4 +1,5 @@
 //! Single-owner configuration. Only the encrypted document and key-use timestamps go to D1.
+use crate::sharing::{Access, Profile};
 use aes_gcm::{
     Aes256Gcm, KeyInit, Nonce,
     aead::{Aead, Payload},
@@ -25,6 +26,8 @@ pub struct Client {
 }
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Agent {
+    #[serde(default = "Access::readings")]
+    pub access: Access,
     pub name: String,
     pub kind: String,
     pub digest: String,
@@ -40,6 +43,10 @@ pub struct Vault {
     pub client: Client,
     pub refresh: String,
     pub owner: String,
+    #[serde(default)]
+    pub profile: Profile,
+    // Pre-permission Workers must fail closed if an operator rolls back.
+    #[serde(rename = "scoped_agents", alias = "agents")]
     pub agents: Vec<Agent>,
     pub offset: i32,
     pub granted: Vec<String>,
@@ -157,7 +164,7 @@ impl Vault {
     pub fn linked(&self) -> bool {
         !self.refresh.is_empty()
     }
-    pub fn authorize(&self, header: &str) -> Option<String> {
+    pub fn authorize(&self, header: &str) -> Option<&Agent> {
         let key = crate::protocol::bearer(header).ok()?;
         if !self.linked() {
             return None;
@@ -166,9 +173,8 @@ impl Vault {
         self.agents
             .iter()
             .find(|k| bool::from(k.digest.as_bytes().ct_eq(hash.as_bytes())))
-            .map(|k| k.id().to_owned())
     }
-    pub fn issue(&mut self, name: &str, kind: &str, now: i64) -> Option<String> {
+    pub fn issue(&mut self, name: &str, kind: &str, now: i64, access: Access) -> Option<String> {
         let name = name.trim();
         if !self.linked()
             || name.is_empty()
@@ -181,6 +187,7 @@ impl Vault {
         }
         let token = format!("thp_{}", random()?);
         self.agents.push(Agent {
+            access,
             name: name.into(),
             kind: kind.into(),
             digest: digest(&token),
@@ -306,16 +313,16 @@ mod tests {
             refresh: "demo".into(),
             ..Default::default()
         };
-        let a = v.issue("First", "MCP", 0).unwrap();
-        let b = v.issue("Second", "Muse", 0).unwrap();
+        let a = v.issue("First", "MCP", 0, Access::readings()).unwrap();
+        let b = v.issue("Second", "Muse", 0, Access::readings()).unwrap();
         let auth = |token: &str| format!("Bearer {token}");
         assert!(v.authorize(&auth(&a)).is_some());
         assert!(!serde_json::to_string(&v).unwrap().contains(&a));
         v.agents.remove(0);
         assert!(v.authorize(&auth(&a)).is_none());
         assert!(v.authorize(&auth(&b)).is_some());
-        assert!(v.issue("", "REST", 0).is_none());
-        assert!(v.issue("test", "invalid", 0).is_none());
+        assert!(v.issue("", "REST", 0, Access::readings()).is_none());
+        assert!(v.issue("test", "invalid", 0, Access::readings()).is_none());
     }
     #[test]
     fn login_and_callback_binding() {

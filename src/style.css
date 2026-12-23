@@ -59,12 +59,12 @@ button:active, .button:active {transform: scale(.98)}
 .danger, [role="alert"] {color: #ffac98}
 .danger {background: #2c1917}
 :focus-visible {outline: 2px solid var(--accent); outline-offset: 4px}
-input, select {
+input, select, .personal textarea {
   display: block; background: var(--surface); border: 1px solid #2b2e3b; color: var(--ink); border-radius: 13px;
   padding: 12px 14px; min-width: 0; width: 100%; font: inherit; line-height: 1.45;
 }
 label, legend {display: block; margin: 23px 0 8px; font-size: 15px}
-input::placeholder {color: #868ea7}
+input::placeholder, textarea::placeholder {color: #868ea7}
 .copy {gap: 8px}
 .copy input {height: 48px; text-overflow: ellipsis}
 .copy input:focus {text-overflow: clip}
@@ -152,7 +152,7 @@ nav svg {width: 23px; height: 23px}
 }
 
 @media(min-width: 851px) {
-  nav {position: absolute; bottom: auto; top: 20px; padding: 4px; width: min(44vw, 440px); background: #0c0e13}
+  nav {position: absolute; bottom: auto; top: 20px; padding: 4px; width: min(54vw, 506px); background: #0c0e13}
   nav a {min-height: 44px; flex: auto; flex-direction: row; gap: 8px; font-size: 15px}
   nav svg {width: 20px; height: 20px}
   body.owner {padding-bottom: 64px}
@@ -176,3 +176,52 @@ input[type="file"]::file-selector-button {color:var(--ink); border:0; background
 .secret textarea {display:block; resize:vertical; padding:14px; width:100%; min-height:86px; border-radius:13px; border:1px solid #2b2e3b; background:var(--surface); color:var(--ink); font:16px/1.6 ui-monospace, monospace; word-break:break-all; overflow-wrap:anywhere}
 .secret button {margin-top:12px}
 @media(max-width:335px){.secret textarea {min-height:110px}}
+
+/* Profile and agent permissions */
+.profile {display:grid; grid-template-columns:1fr 1fr; gap:clamp(46px, 8vw, 112px); margin-top:38px}
+.profile > section, .numbers > div, .grants fieldset {min-width:0}
+.personal textarea {resize:vertical; min-height:88px}
+.personal textarea + small {margin-top:8px}
+.personal [role=status] {display:flex; align-items:center; gap:8px; color:var(--lime)}
+.body-details {border-top:1px solid var(--line)}
+.body-details summary, .new-access > summary {font-size:17px; color:var(--ink); min-height:56px}
+.numbers {display:grid; grid-template-columns:repeat(3,1fr); gap:12px}
+.numbers label {margin-top:0}
+.privacy-note {display:flex; gap:8px; margin-top:16px}
+.privacy-note svg {width:17px; height:19px}
+.sharing {scroll-margin-top:20px}
+.sharing h2 {margin-top:12px}
+.grant-body {padding:0 0 20px; scroll-margin-top:94px}
+.grant-body > small {margin:0 0 14px}
+.grants fieldset {margin:12px 0 0}
+.grants legend {font-size:14px; color:var(--dim); margin:0}
+.options {display:flex; gap:0 22px; flex-wrap:wrap}
+.options label {display:flex; align-items:center; gap:9px; min-height:44px; cursor:pointer; margin:0}
+.options label:hover {color:var(--lime)}
+.grants:not(:has([name$=daily]:checked, [name$=baseline]:checked)) fieldset:last-of-type {display:none}
+.guide {border-top:1px solid var(--line); margin:0}
+.guide p {font-size:15px; margin-top:6px}
+.save {margin-top:18px}
+#refresh-muse {margin-top:20px; border-top:1px solid var(--line)}
+#refresh-muse p {font-size:15px}
+#refresh-muse label {margin-top:0}
+#refresh-muse .copy input {font:inherit}
+.new-access {border-block:1px solid var(--line)}
+.new-access .guide {margin-top:12px}
+.new-access + label {margin-top:18px}
+.chooser input[name=name] {margin-bottom:14px}
+input, textarea {caret-color:var(--lime)}
+::selection {color:#000; background:var(--lime)}
+@media(max-width:850px) {
+ .profile {display:block; margin-top:18px}
+ .sharing h2 {margin-top:38px}
+ .numbers {gap:8px}
+ .numbers input {padding-inline:10px}
+ .numbers label {font-size:14px}
+ .save {width:100%}
+}
+@media(max-width:430px) {
+ .options {gap:0 16px}
+ .options label {font-size:14px; gap:7px}
+ .options input[type=checkbox] {width:19px; height:19px}
+}

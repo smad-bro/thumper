@@ -1,6 +1,7 @@
-use crate::health::{METRICS, Signal, Window, signals};
+use crate::health::{Signal, Window, signals};
 use crate::protocol::{self, Action};
 use crate::vault::Vault;
+use crate::{baseline, sharing::Access};
 mod dashboard;
 use chrono::{DateTime, TimeDelta};
 use futures::{
@@ -112,28 +113,28 @@ async fn route(req: &mut Request, env: &Env) -> Outcome<Response> {
     } else {
         dashboard::legacy(env)?
     };
-    let id = config.authorize(&auth).ok_or(denied)?;
-    if muse
-        && !config
-            .agents
-            .iter()
-            .any(|a| a.id() == id && a.kind == "Muse")
-    {
+    let agent = config.authorize(&auth).ok_or(denied)?;
+    if muse && agent.kind != "Muse" {
         return Err(Fault(403, "origin_denied"));
     }
     if !limiter.limit("authorized".into()).await?.success {
         return Err(Fault(429, "rate_limited"));
     }
-    let res = api(req, &url, &config).await?;
+    let res = api(req, &url, &config, agent.access).await?;
     if let Some(db) = database
         && (200..300).contains(&res.status_code())
         && (url.path() == "/mcp" || url.path().starts_with("/v1/"))
     {
-        let _ = dashboard::record(&db, &id).await;
+        let _ = dashboard::record(&db, agent.id()).await;
     }
     Ok(res)
 }
-async fn api(req: &mut Request, url: &url::Url, config: &Vault) -> Outcome<Response> {
+async fn api(
+    req: &mut Request,
+    url: &url::Url,
+    config: &Vault,
+    access: Access,
+) -> Outcome<Response> {
     if url.path() == "/mcp" {
         if req.method() != Method::Post {
             return Err(Fault(405, "method_not_allowed"));
@@ -163,10 +164,14 @@ async fn api(req: &mut Request, url: &url::Url, config: &Vault) -> Outcome<Respo
                 protocol::rpc_error(&Value::Null, -32700, "Parse error"),
             )?);
         };
-        let message = match protocol::rpc(&input) {
+        let message = match protocol::rpc(&input, access) {
             Action::Accepted => return Ok(Response::empty()?.with_status(202)),
             Action::Reply(v) => v,
-            Action::Read { id, args } => match read(config, args).await {
+            Action::Read {
+                id,
+                operation,
+                args,
+            } => match read(config, access, operation, args).await {
                 Ok(data) => protocol::tool_result(&id, &data, false),
                 Err(Fault(400, _)) => protocol::rpc_error(&id, -32602, "Invalid arguments"),
                 Err(f) => protocol::tool_result(&id, &json!({"error":f.1}), true),
@@ -184,7 +189,20 @@ async fn api(req: &mut Request, url: &url::Url, config: &Vault) -> Outcome<Respo
         )?);
     }
     if url.path() == "/openapi.json" {
-        return Ok(reply(200, openapi(&url.origin().ascii_serialization()))?);
+        return Ok(reply(
+            200,
+            openapi(&url.origin().ascii_serialization(), access),
+        )?);
+    }
+    if let Some(op) = url
+        .path()
+        .strip_prefix("/v1/")
+        .filter(|name| protocol::EXTRAS.iter().any(|(op, _)| op == name))
+    {
+        if url.query().is_some() {
+            return Err(BAD);
+        }
+        return Ok(reply(200, read(config, access, op, json!({})).await?)?);
     }
     let metric = url
         .path()
@@ -202,7 +220,7 @@ async fn api(req: &mut Request, url: &url::Url, config: &Vault) -> Outcome<Respo
             _ => return Err(BAD),
         }
     }
-    Ok(reply(200, read(config, args).await?)?)
+    Ok(reply(200, read(config, access, "health", args).await?)?)
 }
 
 async fn bounded_body(req: &mut Request) -> Outcome<Vec<u8>> {
@@ -218,31 +236,73 @@ async fn bounded_body(req: &mut Request) -> Outcome<Vec<u8>> {
     Ok(bytes)
 }
 
-fn openapi(origin: &str) -> Value {
+fn openapi(origin: &str, access: Access) -> Value {
     let mut paths = json!({});
-    for &m in METRICS {
+    let mut operations = access
+        .metrics()
+        .into_iter()
+        .map(|m| (m, format!("Read permitted wearable {m} observations"), true))
+        .collect::<Vec<_>>();
+    for (op, desc) in protocol::EXTRAS {
+        if access.permits(op) {
+            operations.push((op, desc.to_string(), false))
+        }
+    }
+    for (m, description, daily) in operations {
+        let params = if daily {
+            json!([
+                {"name":"days","in":"query","schema":{"type":"integer","minimum":1,"maximum":if m=="today"{1}else{30}}},
+                {"name":"until","in":"query","description":"Inclusive end date","schema":{"type":"string","format":"date"}}
+            ])
+        } else {
+            json!([])
+        };
         paths[format!("/v1/{m}")] = json!({"get":{
         "operationId":format!("get_{}",m.replace('-',"_")),
-        "summary":format!("Read wearable {m} observations"),
-        "parameters":[{"name":"days","in":"query","schema":{"type":"integer","minimum":1,"maximum":if m=="today"{1}else{30}}},
-        {"name":"until","in":"query","description":"Inclusive end date","schema":{"type":"string","format":"date"}}],
-        "responses":{"200":{"description":"Read-only measurements and per-signal availability","content":{"application/json":{"schema":{"type":"object","additionalProperties":true}}}},"401":{"description":"Invalid agent token"},"429":{"description":"Rate limited"}}
+        "summary":description,"parameters":params,
+        "responses":{"200":{"description":"Read-only results within this key's permissions","content":{"application/json":{"schema":{"type":"object","additionalProperties":true}}}},"401":{"description":"Invalid agent token"},"403":{"description":"Not shared"},"429":{"description":"Rate limited"}}
         }});
     }
     json!({"openapi":"3.1.0","info":{"title":"Thumper","version":env!("CARGO_PKG_VERSION")},"servers":[{"url":origin}],"paths":paths,
  "components":{"securitySchemes":{"agent":{"type":"http","scheme":"bearer"}}},"security":[{"agent":[]}]})
 }
 
-async fn read(config: &Vault, args: Value) -> Outcome<Value> {
+const NOT_SHARED: Fault = Fault(403, "not_shared");
+
+async fn read(config: &Vault, access: Access, operation: &str, args: Value) -> Outcome<Value> {
     let obj = args.as_object().ok_or(BAD)?;
-    if obj
-        .keys()
-        .any(|k| !matches!(k.as_str(), "metric" | "days" | "until"))
+    let daily = operation == "health";
+    if daily
+        && obj
+            .keys()
+            .any(|k| !matches!(k.as_str(), "metric" | "days" | "until"))
+        || (!daily && !obj.is_empty())
     {
         return Err(BAD);
     }
-    let metric = args["metric"].as_str().ok_or(BAD)?;
-    let selected = signals(metric).ok_or(BAD)?;
+    let metric = if daily {
+        args["metric"]
+            .as_str()
+            .filter(|m| signals(m).is_some())
+            .ok_or(BAD)?
+    } else {
+        operation
+    };
+    if !access.permits(metric) {
+        return Err(NOT_SHARED);
+    }
+    let mut result = json!({});
+    if access.profile() {
+        result["context"] = config.profile.project(access, config.offset);
+    }
+    if operation == "profile" {
+        return Ok(result);
+    }
+    let selected = if daily {
+        signals(metric).ok_or(BAD)?
+    } else {
+        &baseline::SIGNALS
+    };
     let days = args
         .get("days")
         .map(|x| x.as_u64().ok_or(BAD))
@@ -251,39 +311,91 @@ async fn read(config: &Vault, args: Value) -> Outcome<Value> {
         .get("until")
         .map(|x| x.as_str().ok_or(BAD))
         .transpose()?;
-    let offset = i64::from(config.offset);
     let now = DateTime::from_timestamp_millis(Date::now().as_millis() as i64).ok_or(CONFIG)?;
-    let today = (now + TimeDelta::minutes(offset)).date_naive();
+    let today = (now + TimeDelta::minutes(i64::from(config.offset))).date_naive();
     let w = Window::parse(today, metric, days, until).ok_or(BAD)?;
-    let access = access_token(config).await?;
-    let results = stream::iter(selected.iter().copied())
+    let range = baseline::period(today, w.end.pred_opt().ok_or(BAD)?).ok_or(BAD)?;
+    let changes = operation == "insights";
+    let token = access_token(config).await?;
+    // Filter before building any Google requests, including multi-signal tools.
+    // Extend only relevant requests. Never return baseline history as daily rows.
+    let results = stream::iter(selected.iter().copied().filter(|s| access.allowed(*s)))
         .map(|s| {
-            let token = &access;
-            async move { (s.name(), fetch_metric(s, w, token).await) }
+            let token = &token;
+            async move {
+                let compare = access.comparisons() && baseline::SIGNALS.contains(&s);
+                let query = if !daily {
+                    Window {
+                        start: range.start,
+                        end: if changes {
+                            range.end.succ_opt().ok_or(BAD)?
+                        } else {
+                            range.end
+                        },
+                    }
+                } else if compare {
+                    Window {
+                        start: w.start.min(range.start),
+                        end: w.end,
+                    }
+                } else {
+                    w
+                };
+                Ok::<_, Fault>((s, compare, fetch_metric(s, query, token).await))
+            }
         })
         .buffer_unordered(4)
         .collect::<Vec<_>>()
         .await;
     let mut data = json!({});
+    let mut summaries = json!({});
     let mut errors = json!({});
     let mut worst = None;
-    for (key, out) in results {
+    for item in results {
+        let (signal, compare, out) = item?;
+        let key = signal.name();
         match out {
-            Ok(rows) => data[key] = Value::Array(rows),
+            Ok(mut rows) => {
+                if compare {
+                    if let Some(summary) =
+                        baseline::summarize(signal, &rows, range, config.offset, changes)
+                    {
+                        summaries[key] = summary;
+                    }
+                    if daily {
+                        rows.retain(|row| {
+                            baseline::local_day(row, config.offset)
+                                .is_some_and(|d| d >= w.start && d < w.end)
+                        })
+                    }
+                }
+                if daily {
+                    data[key] = Value::Array(rows)
+                }
+            }
             Err(f) => {
                 errors[key] = json!(f.1);
                 worst = Some(f)
             }
         }
     }
-    if data == json!({}) {
+    if data == json!({}) && summaries == json!({}) {
         return Err(worst.unwrap_or(UPSTREAM));
     }
-    Ok(
-        json!({"source":"google-wearables","from":w.start.to_string(),"until":w.end.pred_opt().ok_or(BAD)?.to_string(),"queried_at":now.to_rfc3339(),"data":data,"errors":errors}),
-    )
+    result["source"] = json!("google-wearables");
+    result["queried_at"] = json!(now.to_rfc3339());
+    result["errors"] = errors;
+    if daily {
+        result["from"] = json!(w.start.to_string());
+        result["until"] = json!(w.end.pred_opt().ok_or(BAD)?.to_string());
+        result["data"] = data;
+    }
+    if summaries != json!({}) {
+        result[if changes { "insights" } else { "baseline" }] =
+            baseline::report(range, summaries, changes);
+    }
+    Ok(result)
 }
-
 // No device history is persisted. One token exchange per read,
 // shared across all signal queries for that request.
 async fn access_token(config: &Vault) -> Outcome<String> {

@@ -1,7 +1,9 @@
 mod profile;
+mod reports;
 use crate::sharing::Access;
 use crate::vault::{CALLBACK, MAX_KEYS, SCOPES, Vault};
 use maud::{DOCTYPE, Markup, html};
+pub use reports::report_page;
 use std::collections::BTreeMap;
 pub struct Screen<'a> {
     pub v: &'a Vault,
@@ -16,6 +18,10 @@ pub struct Screen<'a> {
 fn icon(name: &str) -> Markup {
     let d = match name {
         "external" => "M5 19 19 5M6 5H19V18",
+        "reports" => "M4 20V10M12 20V4M20 20V13",
+        "back" => "M19 12H5M12 5L5 12L12 19",
+        "download" => "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
+        "refresh" => "M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5M4 14a8 8 0 0 0 14 4l3-3m0 5v-5h-5",
         "profile" => "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 7 0 0 1 16 0",
         "home" => "M3 10 12 3 21 10V20H15V14H9V20H3Z",
         "agents" => {
@@ -42,8 +48,8 @@ fn shell(title: &str, owner: Option<&Screen>, content: Markup) -> String {
  @else{a class="quiet" href="https://github.com/smad-bro/thumper" rel="noreferrer"{"GitHub"(icon("external"))}}}
  main{(content)}
  @if let Some(s)=owner{nav aria-label="Dashboard"{
- @for (path,label,i) in [("/","Overview","home"),("/agents","Agents","agents"),("/profile","Profile","profile"),("/google","Health","pulse")]{
- a href=(path) aria-current=[(path==s.view || (path=="/profile" && s.view=="/profile/saved") || (path=="/agents" && matches!(s.view,"/agents/new"|"/issued"))).then_some("page")]{(icon(i))(label)}
+ @for (path,label,i) in [("/","Overview","home"),("/reports","Reports","reports"),("/agents","Agents","agents"),("/profile","Profile","profile"),("/google","Health","pulse")]{
+ a href=(path) aria-current=[(path==s.view || (path!="/" && s.view.starts_with(&format!("{path}/"))) || (path=="/agents" && s.view=="/issued")).then_some("page")]{(icon(i))(label)}
  }
  }}
  }} }.into_string()
@@ -220,35 +226,85 @@ impl Screen<'_> {
         } else {
             "Linked"
         };
-        html! {div class="status"{div{strong{"Google Health"} span class="muted"{" · "(text)}}
+        html! {div class="status"{div{strong{(text)}}
         @if v.linked(){form method="post" action="/setup/check"{(self.fields())button{"Test connection"}}}
         }
         @if v.failed{p role="alert"{"We couldn’t verify access. Check your Google settings or reconnect."}}
         @else if let Some(at)=v.checked{small{"Verified "(when(at,v.offset))" · "(zone(v.offset))}}
         }
     }
-    fn agents(&self) -> Markup {
-        let v = self.v;
+    fn agents(&self, compact: bool) -> Markup {
         html! {
-        div class="row"{h2{"Agent keys"}@if v.agents.len()<MAX_KEYS{a class="button primary" href="/agents/new"{(icon("add"))"Add agent"}}}
-        @if v.agents.is_empty(){p{"Create a separate key for each agent. You can revoke a key at any time."}}
-        @else{
-        @for (idx,a) in v.agents.iter().enumerate(){
-        details class="agent"{summary{span class="glyph" data-used=[self.used.contains_key(a.id()).then_some("yes")]{(icon("key"))}
-        span class="name"{strong{(a.name)}small{(a.kind)" · " @if let Some(at)=self.used.get(a.id()){"Last used "(when(*at,v.offset))}@else{"No requests yet"}}}}
-        div class="indent"{small{"Key ID "(a.id())@if a.created>0{" · Created "(when(a.created,v.offset))}}
-        a class="button" href=(format!("/profile#share-{}",a.id())){"Manage access"(icon("arrow"))}
-        (handoff(&a.kind,self.origin,a.id()))
-        (instructions(&a.kind))
-        form method="post" action="/setup/revoke"{(self.fields())input type="hidden" name="id" value=(a.id());
-        label class="check"{input type="checkbox" required id=(format!("revoke{idx}"));"Stop access for "(a.name)}
-        button class="danger"{"Revoke key"}}}
-        }
-        }
-        small{"Times in "(zone(v.offset))". Usage updates about once a minute."}
-        }
+            @if self.v.agents.is_empty(){p{"Add your first agent to get a private key."}}
+            @for a in self.v.agents.iter().take(if compact{4}else{MAX_KEYS}){
+                a class="agent-link" href=(format!("/agents/{}",a.id())){
+                    span class="glyph" data-used=[self.used.contains_key(a.id()).then_some("yes")]{(icon("key"))}
+                    span class="name"{strong{(a.name)}
+                    small{@if let Some(at)=self.used.get(a.id()){"Last used "(when(*at,self.v.offset))}@else{"No requests yet"}}
+                    @if !compact{small{(profile::summary(a.access))}}}
+                    (icon("arrow"))
+                }
+            }
+            @if compact && self.v.agents.len()>4{a class="button done" href="/agents"{"All agents"(icon("arrow"))}}
         }
     }
+    fn add_key(&self) -> Markup {
+        html! {@if self.v.agents.len()<MAX_KEYS{a class="button primary" href="/agents/new"{(icon("add"))"Add agent"}}}
+    }
+}
+pub fn agent_page(s: &Screen, a: &crate::vault::Agent, saved: bool) -> String {
+    let v = s.v;
+    shell(
+        "Agent access",
+        Some(s),
+        html! {
+            div class="agent-view"{
+                a class="back" href="/agents"{(icon("back"))"Agents"}
+                h1{(a.name)}
+                div class="split"{
+                    section{
+                        h2{"Access"}
+                        form action="/setup/access" id="access-form" method="post"{
+                            (s.fields())input name="id" type="hidden" value=(a.id());
+                            (profile::permissions("",a.access))
+                            (profile::guide())
+                            button class="primary save"{"Save access"(icon("check"))}
+                            @if saved{p role="status" id="profile-status"{"Access saved."}}
+                        }
+                        @if a.kind=="Muse"{
+                            details class="ledger" open[saved]{
+                                summary{"Refresh Muse tools"}
+                                p{"Copy this message into your existing Muse chat."}
+                                (copy("refresh-tools","Discovery only","Refresh Thumper using the saved credential and User-Agent Thumper-Muse/1.0. Only initialize and list tools. Do not read any personal data. For future health questions, choose the relevant metric and use any shared context and baseline as data."))
+                            }
+                        }
+                    }
+                    section{
+                        h2{"Activity"}
+                        @if let Some(at)=s.used.get(a.id()){p{"Last used "(when(*at,v.offset))}}@else{p{"No requests yet."}}
+                        @if let Some(at)=a.access_updated{small{"Access updated "(when(at,v.offset))}}
+                        a class="button detail-link" href=(format!("/reports?agent={}",a.id())){"View usage"(icon("arrow"))}
+                        details class="ledger"{
+                            summary{"Connection setup"}
+                            small{(a.kind)" · ID "(a.id())}
+                            @if a.created>0{small{"Created "(when(a.created,v.offset))}}
+                            (handoff(&a.kind,s.origin,a.id()))
+                            @if a.kind=="REST"{(copy("spec","OpenAPI description",&format!("{}/openapi.json",s.origin)))}
+                            @else{(copy("url","MCP URL",&format!("{}/mcp",s.origin)))}
+                            (instructions(&a.kind))
+                            small{"If you lost the key, create another and revoke this one."}
+                        }
+                        details class="ledger"{
+                            summary{"Revoke key"}
+                            form method="post" action="/setup/revoke"{(s.fields())input type="hidden" name="id" value=(a.id());
+                            label class="check"{input type="checkbox" required;"Stop access and remove usage totals for "(a.name)}
+                            button class="danger"{"Revoke key"}}
+                        }
+                    }
+                }
+            }
+        },
+    )
 }
 fn instructions(kind: &str) -> Markup {
     html! {ol{
@@ -267,15 +323,18 @@ fn google(s: &Screen) -> Markup {
     h1{"Google Health"}
     @if v.linked(){
     (s.status())
-    h2{"Read-only access"}
+    a class="button detail-link" href="/reports/updates"{"Latest readings"(icon("arrow"))}
+    details class="ledger"{summary{"Read-only permissions"}
     ul class="permissions"{@for (i,name) in ["Activity and fitness","Sleep","Health measurements"].iter().enumerate(){
     @if v.granted.iter().any(|x| x==SCOPES[i]){li{(icon("check"))(name)}}
     }}
+    }
     @if let Some(t)=v.expires{p{"Google access expires "(when(t,v.offset))" "(zone(v.offset))"."}}
-    form method="post" action="/setup/offset"{(s.fields())(offset(v,"saved-offset"))button{"Save time offset"}}
+    details class="ledger"{summary{"Time offset · "(zone(v.offset))}form method="post" action="/setup/offset"{(s.fields())(offset(v,"saved-offset"))button{"Save time offset"}}}
     @if v.renewal_client().is_some(){
-    form method="post" action="/setup/renew"{(s.fields())input type="hidden" name="offset" value=(v.offset);button class="primary"{"Reconnect Google Health"(icon("arrow"))}}
-    @if v.renewal.is_some(){p{"Web client saved. Your current connection stays active until you reconnect or the grant expires."}}
+    details class="ledger"{summary{"Renew Google Health"}p{"In Testing mode, reconnect every seven days."}form method="post" action="/setup/renew"{(s.fields())input type="hidden" name="offset" value=(v.offset);button class="primary"{"Reconnect Google Health"(icon("arrow"))}}
+    @if v.renewal.is_some(){p{"Web client saved for renewal."}}
+    }
     }
     }
     @if !v.linked() || v.renewal_client().is_none(){
@@ -309,7 +368,7 @@ fn google(s: &Screen) -> Markup {
     @if v.linked(){button formaction="/setup/client"{"Save for next renewal"}}
     }
     }@else{
-    h2{"Dashboard sign-in"}
+    details class="ledger"{summary{"Dashboard sign-in"}
     @if s.has_login{
     p{"Google sign-in is enabled for the owner. Keep the setup password for recovery."}
     details{summary{"Turn off Google sign-in"}
@@ -320,7 +379,8 @@ fn google(s: &Screen) -> Markup {
     p{"Link your own Google account to sign in next time. This gives that account full dashboard access. Keep your setup password for recovery."}
     form method="post" action="/setup/enable-login"{(s.fields())button{"Enable Google sign-in"(icon("arrow"))}}
     }
-    details{summary{"Change web client"}
+    }
+    details class="ledger"{summary{"Change web client"}
     p{"Create a web client in "(external("Google Cloud","https://console.cloud.google.com/auth/clients"))" with this redirect URI. This change applies the next time you reconnect."}
     (copy("callback","Authorized redirect URI",&format!("{}{CALLBACK}",s.origin)))
     form method="post" action="/setup/client"{(s.fields())
@@ -328,9 +388,9 @@ fn google(s: &Screen) -> Markup {
     label for="client_secret"{"Client secret"}input name="client_secret" id="client_secret" type="password" required autocomplete="new-password";
     button class="done"{"Save for next renewal"}}}
     }
-    p{"In Google’s Testing mode, reconnect every seven days."}
+    @if !v.linked(){small{"In Google’s Testing mode, reconnect every seven days."}}
     @if v.linked(){
-    details{summary{"Disconnect Google Health"}form method="post" action="/setup/disconnect"{
+    details class="ledger"{summary{"Disconnect Google Health"}form method="post" action="/setup/disconnect"{
     (s.fields())p{"Remove local Google credentials and revoke every agent key. Also remove access in "(external("Google connections","https://myaccount.google.com/connections"))"."}
     label class="check"{input name="confirm" value="yes" type="checkbox" required;"Delete my profile, revoke all keys and disconnect"}
     button class="danger"{"Disconnect"}
@@ -343,10 +403,11 @@ fn external(text: &str, url: &str) -> Markup {
 }
 fn add(s: &Screen) -> Markup {
     html! {h1{"Choose an agent"}
-    p{"This key starts with daily readings in all categories. Adjust access, then choose an agent to create its key."}
+    p{"Choose an agent to create its key."}
     form action="/setup/issue" method="post" class="chooser"{
     (s.fields())
-    details class="new-access"{summary{"Choose access for this key"}(profile::permissions("",Access::readings()))(profile::guide())}
+    small{"Starts with all daily readings. Personal details stay private."}
+    details class="new-access"{summary{"Access for this key"}(profile::permissions("",Access::readings()))(profile::guide())}
     label for="agent-name"{"Custom name " span class="muted"{"(optional)"}}
     input type="text" name="name" id="agent-name" maxlength="48" placeholder="Use the agent’s name" autocomplete="off";
     @for (kind,detail) in [("Muse","Copy setup and open Meta Muse"),("VS Code","Install the MCP server in VS Code"),("MCP","Use a server URL and bearer key"),("REST","Connect a custom HTTP tool")]{
@@ -380,7 +441,7 @@ fn handoff(kind: &str, origin: &str, id: &str) -> Markup {
             );
             html! {
             button type="button" class="primary" hidden data-copy=(format!("prompt-{id}")) data-muse=""{"Copy setup & open Muse"(icon("external"))}
-            p{"Paste the setup message in Muse, then return here to copy your key. Enter it only in Muse’s secure credential form. If no secure form appears, stop."}
+            p{"Send the copied message in Muse, then return for the key."}
             details{summary{"Troubleshoot a 401 or 403"}
             p{"A 401 means Muse needs the raw API key. If you didn’t save it, add a new Muse key and revoke the old one after testing."}
             p{"For a 403, ask Muse to retry tool discovery with the saved key and a descriptive User-Agent. A 403 can happen before Thumper receives the key."}
@@ -421,7 +482,7 @@ pub fn dashboard(s: Screen) -> String {
                 p{"Already have a Connect button in Muse? Skip to step 2."}
                 (handoff(&a.kind,s.origin,a.id()))
                 h2{"2. Copy your API key"}
-                p{"In Muse, choose Connect. Paste only this 47-character key into the secure form. Leave out the word Bearer."}
+                p{"Choose Connect in Muse. Paste the key alone in the secure form."}
                 (copy("key","One-time API key",token))
                 small{"Save it before leaving this page. Never paste this key into chat."}
                 details{summary{"Manual MCP setup"}(copy("url","MCP URL",&url))(instructions(&a.kind))}
@@ -452,23 +513,40 @@ pub fn dashboard(s: Screen) -> String {
         "/agents/new" => ("Add agent", html! {section class="narrow"{(add(&s))}}),
         "/agents" => (
             "Agents",
-            html! {section class="narrow"{h1{"Agents"}(s.agents())h2{"Connection details"}
-            (copy("url","MCP URL",&url))(copy("rest","REST summary URL",&rest))
-            (copy("spec","OpenAPI description",&format!("{}/openapi.json",s.origin)))
-            p{"All requests need a bearer key. If you lose a key, create a replacement and revoke the old one."}
+            html! {section class="narrow"{
+                div class="section-head"{h1{"Agents"}(s.add_key())}
+                p{"Select an agent to manage access or view usage."}
+                (s.agents(false))
+                details class="ledger"{
+                    summary{"Connection URLs"}
+                    (copy("url","MCP URL",&url))(copy("rest","REST summary URL",&rest))
+                    (copy("spec","OpenAPI description",&format!("{}/openapi.json",s.origin)))
+                }
             }},
         ),
         _ => (
             "Overview",
-            html! {div class="overview"{section class="signal"{h1{"Connections"}
-            div class="tally"{span{(used)}@if used==1{"key used"}@else{"keys used"}}
-            @if v.agents.is_empty(){div class="no-keys"{(icon("pulse"))span{"Add an agent to see its first request here."}}}
-            @else{(flow(Some(&s)))}
-                       div class="stats"{
-                       div{small{"Keys issued"}strong{(v.agents.len())}}
-                       div{small{"Awaiting use"}strong{(v.agents.len()-used)}}
-                       div{small{"Permissions"}strong{(v.granted.len())}}
-                       }}section class="directory"{(s.status()) (copy("url","MCP URL",&url)) (s.agents())}}},
+            html! {div class="overview"{
+                section class="signal"{
+                    h1{"Overview"}
+                    div class="tally"{span{(used)}@if used==1{"agent with activity"}@else{"agents with activity"}}
+                    @if v.agents.is_empty(){div class="no-keys"{(icon("pulse"))span{"Connect an agent to see activity here."}}}
+                    @else{(flow(Some(&s)))}
+                    div class="quick-links"{
+                        a class="button" href="/reports"{(icon("reports"))"Usage"}
+                        a class="button" href="/reports/updates"{(icon("refresh"))"Latest readings"}
+                    }
+                }
+                section class="directory"{
+                    a class="health-link" data-failed=[v.failed.then_some("yes")] href="/google"{
+                        span{strong{"Google Health"}small{
+                        @if v.failed{"Check failed"}@else if let Some(at)=v.checked{"Verified "(when(at,v.offset))}@else{"Connected"}
+                        }}(icon("arrow"))
+                    }
+                    div class="row"{h2{"Agents"}(s.add_key())}
+                    div{(s.agents(true))}
+                }
+            }},
         ),
     };
     shell(title, Some(&s), body)

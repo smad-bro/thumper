@@ -33,6 +33,12 @@ The Worker evaluates the authenticated key on each request. It filters discovery
 
 Dashboard upgrades read older keys with their original daily access. Profile sharing and comparisons require explicit grants. After a save the encrypted document uses `scoped_agents` so older Workers that require `agents` cannot silently ignore restrictions. Use a permission-aware version when redeploying. The separate terminal installation has no owner profile or per-key settings.
 
+## Owner-only activity reports
+
+Reports, CSV and reading checks require an active owner session. Agent tokens never grant dashboard access. The latest readings action additionally requires same-origin POST, CSRF and a current configuration revision. Usage records contain only pseudonymous administrative aggregates. Operation names come from an allowlist. The counters omit rejected credentials and can miss requests if reporting storage fails or the configuration changes during a request. Use these as activity summaries, not a forensic audit trail.
+
+The hourly cleanup runs against D1 only. Deploy the schedule from `wrangler.jsonc` with the dashboard. The optional standalone terminal installer has no D1 usage reports.
+
 ## Reporting
 
 Use GitHub's private vulnerability reporting feature if available. Otherwise open a minimal issue asking the maintainer for a private contact. Exclude credentials, raw health data, private URLs and exploit details from public posts. Use synthetic data in tests and contributions.

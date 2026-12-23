@@ -102,16 +102,11 @@ details {margin-top: 20px}
 .directory .field {margin-top: 30px}
 .row {margin: 41px 0 14px}
 .row h2 {margin: 0}
-.agent {margin: 0; padding: 5px 0; border-top: 1px solid var(--line)}
-.agent summary {padding: 14px 0; font-size: 18px}
-.agent small {margin-top: 3px}
-.agent + small {border-top: 1px solid var(--line); padding-top: 16px}
 .glyph {background: var(--surface); border-radius: 50%; width: 44px; height: 44px; display: grid; place-items: center; color: var(--accent); flex: none}
-.agent:nth-of-type(3n+1) .glyph {color: var(--lime)}
-.agent:nth-of-type(3n+2) .glyph {color: #40e4cb}
-.agent:nth-of-type(3n+3) .glyph {color: #82a9ff}
-.agent .glyph:not([data-used]) {color: var(--dim)}
-.indent {padding: 0 0 22px 56px}
+.agent-link:nth-of-type(3n+1) .glyph {color: var(--lime)}
+.agent-link:nth-of-type(3n+2) .glyph {color: #40e4cb}
+.agent-link:nth-of-type(3n+3) .glyph {color: #82a9ff}
+.agent-link .glyph:not([data-used]) {color: var(--dim)}
 .permissions {padding: 0; margin: 20px 0 34px}
 .permissions svg {color: var(--lime)}
 .narrow {max-width: 580px; margin: 38px auto 0}
@@ -138,7 +133,6 @@ nav svg {width: 23px; height: 23px}
   .status button {font-size: 14px; padding-inline: 14px}
   .narrow {margin-top: 18px}
   .gate h1 + p {font-size: 16px; margin-top: 9px}
-  .indent {padding-left: 4px}
   .copy input {font-size: 16px}
   nav {bottom: calc(10px + env(safe-area-inset-bottom))}
 }
@@ -146,13 +140,13 @@ nav svg {width: 23px; height: 23px}
   .stats small, .agent small {font-size: 13px}
   .status button {padding-inline: 11px; font-size: 13px}
   nav a {font-size: 12px}
-  .agent .glyph {width: 37px; height: 37px}
+  .agent-link .glyph {width: 37px; height: 37px}
   .brand {font-size: 21px}
   h2 {font-size: 24px}
 }
 
 @media(min-width: 851px) {
-  nav {position: absolute; bottom: auto; top: 20px; padding: 4px; width: min(54vw, 506px); background: #0c0e13}
+  nav {position: absolute; bottom: auto; top: 20px; padding: 4px; width: min(57vw, 594px); background: #0c0e13}
   nav a {min-height: 44px; flex: auto; flex-direction: row; gap: 8px; font-size: 15px}
   nav svg {width: 20px; height: 20px}
   body.owner {padding-bottom: 64px}
@@ -191,8 +185,6 @@ input[type="file"]::file-selector-button {color:var(--ink); border:0; background
 .privacy-note svg {width:17px; height:19px}
 .sharing {scroll-margin-top:20px}
 .sharing h2 {margin-top:12px}
-.grant-body {padding:0 0 20px; scroll-margin-top:94px}
-.grant-body > small {margin:0 0 14px}
 .grants fieldset {margin:12px 0 0}
 .grants legend {font-size:14px; color:var(--dim); margin:0}
 .options {display:flex; gap:0 22px; flex-wrap:wrap}
@@ -202,10 +194,6 @@ input[type="file"]::file-selector-button {color:var(--ink); border:0; background
 .guide {border-top:1px solid var(--line); margin:0}
 .guide p {font-size:15px; margin-top:6px}
 .save {margin-top:18px}
-#refresh-muse {margin-top:20px; border-top:1px solid var(--line)}
-#refresh-muse p {font-size:15px}
-#refresh-muse label {margin-top:0}
-#refresh-muse .copy input {font:inherit}
 .new-access {border-block:1px solid var(--line)}
 .new-access .guide {margin-top:12px}
 .new-access + label {margin-top:18px}
@@ -224,4 +212,89 @@ input, textarea {caret-color:var(--lime)}
  .options {gap:0 16px}
  .options label {font-size:14px; gap:7px}
  .options input[type=checkbox] {width:19px; height:19px}
+}
+
+/* Directory and reports use the same rows, times and section spacing. */
+.reports,.agent-view {margin:38px auto 0}
+.split {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:clamp(44px,7vw,96px); margin-top:42px}
+.split h2:first-child, .section-head h2, .sharing h2 {margin-top:0}
+.split h2, .sharing h2 {margin-bottom:16px}
+.section-head, .report-head, .agent-link, .quick-links, .stamp, .reading, .health-link, .back, .switch {
+  display:flex; align-items:center; gap:12px
+}
+.report-head, .section-head, .health-link, .stamp {justify-content:space-between}
+.section-head {margin-bottom:16px}
+.section-head h2:first-child {margin:0; min-width:0}
+.agent-link, .health-link, .back, .switch a {text-decoration:none; color:var(--ink)}
+.agent-link, .health-link {padding:16px 0; font-size:18px}
+.agent-link, .ledger, .stamp, .reading {border-top:1px solid var(--line)}
+.agent-link > svg, .health-link > svg {color:var(--dim); margin-left:auto}
+.agent-link .name, .ledger summary span {min-width:0; flex:1}
+.agent-link small, .health-link small {margin-top:3px}
+.agent-link:hover > svg,.health-link:hover > svg,.back:hover {color:var(--lime)}
+.health-link[data-failed] strong::before {background:#ffac98}
+.directory .row {margin-top:29px}
+.health-link strong::before {content:""; display:inline-block; width:9px; height:9px; margin-right:9px; border-radius:50%;background:var(--lime)}
+.quick-links {gap:10px; flex-wrap:wrap}
+.quick-links .button {padding-inline:16px}
+.detail-link {margin:16px 0 28px}
+.ledger {margin:0}
+.ledger > summary {min-height:61px; color:var(--ink); font-size:17px}
+.ledger > summary:hover {color:var(--lime)}
+.ledger[open] {padding-bottom:22px}
+.ledger p {font-size:15px}
+.ledger form label:first-of-type {margin-top:8px}
+.ledger > .permissions {margin:0}
+.back {width:fit-content; min-height:44px; color:var(--dim); font-size:15px; margin-bottom:10px}
+.agent-view .grants {margin-bottom:14px}
+.agent-view .save {margin-bottom:22px}
+.agent-view [role=status] {color:var(--lime);margin-top:0}
+.switch {width:fit-content; border-radius:50px; background:var(--surface); padding:4px; gap:0; flex:none}
+.switch a {display:grid; place-items:center; min-height:38px; padding:6px 15px; border-radius:40px; color:var(--dim); font-size:15px; font-weight:500}
+.switch a:hover {color:var(--ink)}
+.switch a[aria-current] {background:var(--ink); color:#10121a}
+.usage-chart {width:100%; display:block; margin:34px 0 24px; font-variant-numeric:tabular-nums}
+.report-stats {padding:0}
+.reports .tally {margin:17px 0 7px}
+.reports .tally span {font-variant-numeric:tabular-nums}
+.reports .stamp,.reports .reading,.report-link {font-variant-numeric:tabular-nums}
+.reports .ledger summary {font-size:16px; min-height:54px}
+.reports .ledger summary::after {margin-left:12px}
+.reports .ledger.daily summary::after {margin-left:auto}
+.reports .daily, .fine-print {margin-top:20px}
+.reports .ledger strong, .report-link strong {font-size:19px; font-variant-numeric:tabular-nums}
+.stamp,.reading {padding:15px 0; color:var(--dim); font-size:15px}
+.stamp > :last-child {text-align:right}
+.readings {margin:22px 0 12px}
+.reading span {flex:1; min-width:0}
+.reading b {font-size:16px; text-align:right; max-width:45%}
+.reading small {min-width:55px; text-align:right}
+.warning {color:#ffac98}
+button:disabled {cursor:wait; opacity:.7}
+.download {margin-top:8px}
+@media(max-width:980px) and (min-width:851px){
+ nav a {gap:6px; font-size:14px}
+ nav svg {width:17px;height:17px}
+}
+@media(max-width:850px){
+ .split {display:block;margin-top:32px}
+ .split > section+section,.sharing {margin-top:42px}
+ .reports,.agent-view {margin-top:18px}
+ .agent-view .split {margin-top:26px}
+ .switch a {padding:7px 12px; font-size:14px}
+ .reports .section-head {flex-wrap:wrap}
+ .quick-links .button {font-size:14px;gap:6px;padding-inline:13px}
+ .usage-chart {margin:26px 0 20px}
+ .report-head {flex-wrap:wrap}
+ .report-link,.agent-link {font-size:17px}
+ .reading, .stamp {font-size:14px}
+ .reading b {font-size:15px}
+ .reading {gap:8px}
+}
+@media(max-width:380px){
+ nav a {font-size:11px}
+ .quick-links .button {padding-inline:11px}
+ .report-head {gap:9px}
+ .switch a {padding-inline:10px}
+ .section-head .button,.section-head button {padding-inline:14px; font-size:14px}
 }

@@ -4,6 +4,7 @@
   "main": "build/index.js",
   "compatibility_date": "2026-12-23",
   "workers_dev": true,
+  "triggers": {"crons":["7 * * * *"]},
   "preview_urls": false,
   "secrets": {"required":["SETUP_PASSWORD"]},
   "d1_databases": [

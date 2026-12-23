@@ -16,7 +16,7 @@ Choosing an agent creates a key locally on the Worker. The Muse shortcut copies 
 
 ## Your profile and agent access
 
-You control each key under **Profile → Agent access**. About me shares your name, routine and time offset. Goals and body details are independent. Selections apply to future edits too. Clear a field and save to delete it from the active profile. Edits affect subsequent requests. No personal text is sent in setup messages or tool discovery.
+You control each key under **Agents → your agent → Access**. About me shares your name, routine and time offset. Goals and body details are independent. Selections apply to future edits too. Clear a field and save to delete it from the active profile. Edits affect subsequent requests. No personal text is sent in setup messages or tool discovery.
 
 Daily readings include selected historical records. Baseline and changes use up to 28 preceding days to compute medians and can expose yesterday’s values even when daily readings are off. Agents with both permissions get relevant baselines automatically in daily responses. Shared profile fields travel with reports and can be requested independently. An agent can retain and combine results over time. Keep secrets out of your profile.
 
@@ -26,6 +26,14 @@ Google supplies the requested records. Cloudflare processes them in the Worker a
 
 Do not share an agent key until you have reviewed the recipient's policies and consented to the specific health feature. Avoid sending data to services that use it for advertising, resale or generalized model training. Each operator is responsible for their own notices and compliance.
 
+## Owner-only reports
+
+D1 stores daily usage totals by key ID and operation group for 30 calendar days. Each row records counts, transport, outcome totals, cumulative processing time and the last request and data-return times. The key ID is a digest prefix. These counters are separate from the encrypted vault. Thumper excludes values, messages, profile text, query arguments, tokens and IP addresses from reports. Usage metadata can still reveal when a key was active. Reports and CSV require owner sign-in.
+
+The Worker prunes expired rows on activity and hourly via a Cloudflare Cron Trigger, including when the dashboard is idle. Cleanup never contacts Google. The approximate last successful use of each active key remains available outside the reporting window. Removing the key also removes its totals. The profile and access settings keep their latest save timestamps.
+
+Checking **Latest readings** requests recent data from Google for the owner. The Worker returns the newest available value and record date for each metric on that page. It does not save readings, grant new access, or send them to an agent.
+
 ## Stop sharing or remove data
 
-Revoke a key in **Agents** and remove the connector. To stop all access, disconnect under **Google Health** and revoke Thumper in [Google account connections](https://myaccount.google.com/connections). Disconnect removes the active grant, profile, goals and keys from the dashboard. For complete removal, delete the Worker, D1 database, unused OAuth clients, imports, old deployment secrets, private files and backups. Providers may retain historical backups under their retention policies. Contact any agent service to remove retained conversations or results. These steps leave original records in Google Health unchanged.
+Revoke a key in **Agents** and remove the connector. To stop all access, disconnect under **Google Health** and revoke Thumper in [Google account connections](https://myaccount.google.com/connections). Disconnect removes the active grant, profile, goals, keys and usage totals from the dashboard. For complete removal, delete the Worker, D1 database, unused OAuth clients, imports, old deployment secrets, private files and backups. Providers may retain historical backups under their retention policies. Contact any agent service to remove retained conversations or results. These steps leave original records in Google Health unchanged.

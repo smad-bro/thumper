@@ -1,5 +1,6 @@
 use crate::health::{Signal, Window, signals};
 use crate::protocol::{self, Action};
+use crate::reports::Event;
 use crate::vault::Vault;
 use crate::{baseline, sharing::Access};
 mod dashboard;
@@ -31,6 +32,15 @@ fn reply(status: u16, v: Value) -> Result<Response> {
 }
 fn error(f: Fault) -> Result<Response> {
     reply(f.0, json!({"error":f.1}))
+}
+
+#[event(scheduled)]
+pub async fn clean_reports(_event: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
+    if let Ok(db) = env.d1("THUMPER_DB")
+        && dashboard::usage::expire(&db).await.is_err()
+    {
+        console_error!("Report expiration failed");
+    }
 }
 
 #[event(fetch)]
@@ -108,10 +118,10 @@ async fn route(req: &mut Request, env: &Env) -> Outcome<Response> {
     {
         return Err(Fault(429, "rate_limited"));
     }
-    let config = if let Some(db) = &database {
-        dashboard::config(db, &dashboard::password(env)?).await?.0
+    let (config, revision) = if let Some(db) = &database {
+        dashboard::config(db, &dashboard::password(env)?).await?
     } else {
-        dashboard::legacy(env)?
+        (dashboard::legacy(env)?, String::new())
     };
     let agent = config.authorize(&auth).ok_or(denied)?;
     if muse && agent.kind != "Muse" {
@@ -120,20 +130,36 @@ async fn route(req: &mut Request, env: &Env) -> Outcome<Response> {
     if !limiter.limit("authorized".into()).await?.success {
         return Err(Fault(429, "rate_limited"));
     }
-    let res = api(req, &url, &config, agent.access).await?;
+    let start = Date::now().as_millis();
+    let mut event = Event::new(url.path());
+    let res = api(req, &url, &config, agent.access, &mut event).await;
     if let Some(db) = database
-        && (200..300).contains(&res.status_code())
         && (url.path() == "/mcp" || url.path().starts_with("/v1/"))
     {
-        let _ = dashboard::record(&db, agent.id()).await;
+        event.failed |= !res
+            .as_ref()
+            .is_ok_and(|response| response.status_code() < 400);
+        let sample = dashboard::usage::Sample {
+            key_id: agent.id(),
+            revision: &revision,
+            offset: config.offset,
+            mcp: url.path() == "/mcp",
+            elapsed: Date::now().as_millis().saturating_sub(start) as i64,
+            event,
+        };
+        // A reporting outage must not fail an otherwise successful agent request.
+        if dashboard::usage::record(&db, sample).await.is_err() {
+            console_error!("Usage counter update failed");
+        }
     }
-    Ok(res)
+    res
 }
 async fn api(
     req: &mut Request,
     url: &url::Url,
     config: &Vault,
     access: Access,
+    event: &mut Event,
 ) -> Outcome<Response> {
     if url.path() == "/mcp" {
         if req.method() != Method::Post {
@@ -164,6 +190,7 @@ async fn api(
                 protocol::rpc_error(&Value::Null, -32700, "Parse error"),
             )?);
         };
+        event.mcp(&input);
         let message = match protocol::rpc(&input, access) {
             Action::Accepted => return Ok(Response::empty()?.with_status(202)),
             Action::Reply(v) => v,
@@ -172,11 +199,15 @@ async fn api(
                 operation,
                 args,
             } => match read(config, access, operation, args).await {
-                Ok(data) => protocol::tool_result(&id, &data, false),
+                Ok(data) => {
+                    event.inspect(&data);
+                    protocol::tool_result(&id, &data, false)
+                }
                 Err(Fault(400, _)) => protocol::rpc_error(&id, -32602, "Invalid arguments"),
                 Err(f) => protocol::tool_result(&id, &json!({"error":f.1}), true),
             },
         };
+        event.failed = message.get("error").is_some() || message["result"]["isError"] == true;
         return Ok(reply(200, message)?);
     }
     if req.method() != Method::Get {
@@ -202,7 +233,9 @@ async fn api(
         if url.query().is_some() {
             return Err(BAD);
         }
-        return Ok(reply(200, read(config, access, op, json!({})).await?)?);
+        let data = read(config, access, op, json!({})).await?;
+        event.inspect(&data);
+        return Ok(reply(200, data)?);
     }
     let metric = url
         .path()
@@ -220,7 +253,9 @@ async fn api(
             _ => return Err(BAD),
         }
     }
-    Ok(reply(200, read(config, access, "health", args).await?)?)
+    let data = read(config, access, "health", args).await?;
+    event.inspect(&data);
+    Ok(reply(200, data)?)
 }
 
 async fn bounded_body(req: &mut Request) -> Outcome<Vec<u8>> {

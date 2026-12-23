@@ -32,6 +32,8 @@ pub struct Agent {
     pub kind: String,
     pub digest: String,
     pub created: i64,
+    #[serde(default)]
+    pub access_updated: Option<i64>,
 }
 impl Agent {
     pub fn id(&self) -> &str {
@@ -45,6 +47,8 @@ pub struct Vault {
     pub owner: String,
     #[serde(default)]
     pub profile: Profile,
+    #[serde(default)]
+    pub profile_updated: Option<i64>,
     // Pre-permission Workers must fail closed if an operator rolls back.
     #[serde(rename = "scoped_agents", alias = "agents")]
     pub agents: Vec<Agent>,
@@ -192,6 +196,7 @@ impl Vault {
             kind: kind.into(),
             digest: digest(&token),
             created: now,
+            access_updated: Some(now),
         });
         Some(token)
     }

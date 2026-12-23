@@ -69,34 +69,24 @@ pub fn boot() -> Result<(), JsValue> {
         wrapper.remove_attribute("hidden")?;
         handler.forget();
     }
-    if let Some(form) = doc.get_element_by_id("profile-form") {
-        let status = doc.get_element_by_id("profile-status");
-        let refresh = doc.get_element_by_id("refresh-muse");
+    if let Some(form) = doc.query_selector("#profile-form, #access-form")?
+        && let Some(status) = doc.get_element_by_id("profile-status")
+    {
         let handler = Closure::<dyn FnMut()>::new(move || {
-            if let Some(status) = &status {
-                status.set_text_content(Some("Changes not saved yet."));
-            }
-            if let Some(refresh) = &refresh {
-                let _ = refresh.set_attribute("hidden", "");
-            }
+            status.set_text_content(Some("Unsaved changes"));
         });
         form.add_event_listener_with_callback("input", handler.as_ref().unchecked_ref())?;
         handler.forget();
-        let agents = form.query_selector_all("details.agent")?;
-        for i in 0..agents.length() {
-            let Some(agent) = agents.item(i) else {
-                continue;
-            };
-            let agent = agent.dyn_into::<HtmlElement>()?;
-            if let Some(summary) = agent.query_selector(".access-summary")? {
-                let handler = Closure::<dyn FnMut()>::new(move || {
-                    summary.set_text_content(Some("Unsaved access changes"));
-                });
-                agent
-                    .add_event_listener_with_callback("input", handler.as_ref().unchecked_ref())?;
-                handler.forget();
-            }
-        }
+    }
+    if let Some(button) = doc.query_selector("button[data-wait]")?
+        && let Some(form) = button.closest("form")?
+    {
+        let handler = Closure::<dyn FnMut()>::new(move || {
+            button.set_text_content(button.get_attribute("data-wait").as_deref());
+            let _ = button.set_attribute("disabled", "");
+        });
+        form.add_event_listener_with_callback("submit", handler.as_ref().unchecked_ref())?;
+        handler.forget();
     }
     let buttons = doc.query_selector_all("button[data-copy]")?;
     for i in 0..buttons.length() {

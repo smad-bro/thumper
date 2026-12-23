@@ -53,6 +53,7 @@ components:
   button-quiet: {textColor: "{colors.dim}", padding: "6px 0 6px 10px"}
   field: {backgroundColor: "{colors.surface}", textColor: "{colors.ink}", rounded: "{rounded.field}", padding: "12px 14px"}
   nav-current: {backgroundColor: "{colors.selected}", textColor: "{colors.ink}"}
+  switch-current: {backgroundColor: "{colors.ink}", textColor: "{colors.surface}", rounded: "40px", padding: "6px 15px"}
   agent-icon: {backgroundColor: "{colors.surface}", rounded: "{rounded.circle}", size: "44px"}
 ---
 
@@ -62,15 +63,15 @@ components:
 
 **Creative North Star — “Personal connections directory”**
 
-The owner can see which keys have made a request and open the corresponding agent row to manage access. A branching signal and a plain list describe the same connections.
+The branching signal shows which agents have made requests. Open an agent to manage its key or use Reports to see when requests arrived and which tools handled them.
 
-Thin lines on black keep each entry distinct. Pale names lead each row, with the agent type and last request underneath. Setup uses the same labels and controls in a single reading column.
+Thin lines on black keep each entry distinct. Pale names lead each row, with muted text for times and access summaries. Arrows open a page. Chevrons reveal details in place.
 
 **Key characteristics**
 
 - One branch per issued key on the linked dashboard.
 - Visible status text beside each connection.
-- Expandable rows with setup and revocation controls.
+- Separate forms for personal details and each agent’s access.
 
 ## Colors
 
@@ -80,11 +81,11 @@ Lime marks the pulse, primary action and granted permissions. Sky blue marks lin
 
 ## Typography
 
-Use the system sans serif for instructions and headings. Keep headings medium weight with tight tracking. The used-key count has the lightest weight (250) and largest size (68–92px). Set the three supporting counts in tabular numerals (32px). Use monospace for code and copyable values.
+Use the system sans serif for instructions and headings. Keep headings medium weight with tight tracking. The counts of agents with activity and total requests use the lightest weight (250) and largest size (68–92px). Use tabular numerals for report values, including the three outcome counts (32px). Use monospace for code and copyable values.
 
 ## Layout
 
-Center the header and content within 1060px. On wide screens the signal takes 46% and the directory 47%. Profile uses equal columns for optional details and agent access, in that order. Limit single-column forms to 580px.
+Center the header and content within 1060px. On wide screens the signal takes 46% and the directory 47%. Use equal columns for Reports, Profile and individual agents. Put the chart or form first and related lists or activity second. Limit single-column forms to 580px.
 
 At 850px and below, stack the columns with 20px side margins and a 560px content limit. Move navigation from the header to the bottom, clear of the device safe area. At 420px and below, reduce key icons to 37px and section headings to 24px.
 
@@ -100,9 +101,11 @@ Use pill buttons, rounded rectangular fields and circular icon backgrounds. Keep
 
 - **Actions.** Use lime for the next setup step and slate for Copy or Test connection. Keep buttons at least 44px tall. A press scales them to 98%. Keyboard focus uses a blue 2px outline with a 4px offset.
 - **Fields.** Put a visible label above each field. Pair read-only values with Copy. Increase copyable text to 16px on narrow screens.
-- **Navigation.** Pair icons with Overview, Agents, Profile and Health. Highlight the current page. Place labels beneath icons on mobile.
-- **Agent rows.** On Overview and Agents, show the last request time or “No requests yet”. Expand in place to show the key ID, Manage access, setup instructions and a confirmation checkbox before revocation.
-- **Permissions.** On Profile, summarize access beneath each agent name. Reuse the same checkbox groups when creating a key. Group personal context and health access separately. Show categories only when daily readings or baseline comparisons are selected. One Save changes button saves the profile and all sharing choices.
+- **Navigation.** Pair icons with Overview, Reports, Agents, Profile and Health. Highlight the current section in slate, including on its detail pages. Place labels beneath icons on mobile.
+- **Agent rows.** Show the last request time or “No requests yet”. Overview lists up to four agents. Agents adds an access summary. Each row links to a dedicated page with permissions, activity, setup and a confirmation checkbox for revocation.
+- **Profile.** “Save profile” updates optional personal details. “Who can see this?” lists the fields each agent can read and links to that agent’s settings.
+- **Permissions.** “Save access” applies to one key. Reuse its checkbox groups when creating a key. Separate personal context from health access. Show categories only when daily readings or baseline comparisons are selected.
+- **Reports.** Use a pale selected segment for Usage or Data updates and for the 7- or 30-day range. Plot daily requests in lime, today’s bar in mint and zeros as dots. Keep exact counts in Daily totals. Agent rows filter usage and tool rows expand. Data updates pairs the latest readings with separate timestamps for checks, edits and requests.
 
 ## Do's and Don'ts
 

@@ -31,7 +31,7 @@ pub(super) fn guide() -> Markup {
         p{"Clear both health options or all categories to stop sharing wearable data. Agents may keep earlier results."}
     }}
 }
-fn summary(a: Access) -> String {
+pub(super) fn summary(a: Access) -> String {
     let mut items = vec![];
     if a.about {
         items.push("About me")
@@ -73,18 +73,17 @@ fn summary(a: Access) -> String {
 pub(super) fn page(s: &Screen) -> Markup {
     let v = s.v;
     let p = &v.profile;
-    let first = v.agents.iter().position(|a| a.kind == "Muse").unwrap_or(0);
     html! {
-    form class="profile" id="profile-form" action="/setup/profile" method="post" autocomplete="off" {
+    div class="profile"{form class="personal" id="profile-form" action="/setup/profile" method="post" autocomplete="off" {
         (s.fields())
-        section class="personal" {
+        input type="hidden" name="profile_only" value="yes";
             h1{"My profile"}
             @if s.view=="/profile/saved"{
-                p role="status" id="profile-status"{(icon("check"))"Profile and sharing saved."}
+                p role="status" id="profile-status"{(icon("check"))"Profile saved."}
             }
-            p{"All fields are optional. Share only what you choose in " a href="#sharing"{"Agent access"}"."}
-            label for="display-name"{"What should agents call you?"}
-            input id="display-name" type="text" name="display_name" maxlength="60" placeholder="Preferred name" value=(p.name);
+            p{"All fields are optional."}
+            label for="display-name"{"Preferred name"}
+            input id="display-name" type="text" name="display_name" maxlength="60" placeholder="Name" value=(p.name);
             label for="routine"{"Daily routine"}
             textarea id="routine" name="routine" rows="3" maxlength="400" placeholder="I work late and usually run before breakfast."{(p.routine)}
             small{"Time offset · "(zone(v.offset))" · " a href="/google"{"Edit in Google Health"}}
@@ -103,35 +102,24 @@ pub(super) fn page(s: &Screen) -> Markup {
                     }
                 }
             }
-            small class="privacy-note"{(icon("lock"))"Encrypted on your Worker. Clear a field and save to remove it."}
+            button class="primary save"{"Save profile"(icon("check"))}
+            @if let Some(at)=v.profile_updated{small class="fine-print"{"Updated "(when(at,v.offset))}}
         }
-        section class="sharing" id="sharing" {
-            h2{"Agent access"}
-            @if v.agents.is_empty() {
-                p{"Your profile is private. Save it here, then " a href="/agents/new"{"add an agent"}" to choose what to share."}
-            }@else{
-                p{"Choose what each key can read. After you save, agents get shared context with their next health request."}
-                @for (i,a) in v.agents.iter().enumerate(){
-                    details class="agent" open[i==first]{
-                        summary{
-                            span class="glyph" data-used=[s.used.contains_key(a.id()).then_some("yes")]{(icon("key"))}
-                            span class="name"{strong{(a.name)}small class="access-summary"{(summary(a.access))}}
-                        }
-                        div id=(format!("share-{}",a.id())) class="grant-body"{
-                            small{(a.kind)" · Key ID "(a.id())}
-                            (permissions(&format!("{i}-"),a.access))
-                        }
+        section class="sharing"{
+            h2{"Who can see this?"}
+            @if v.agents.is_empty(){p{"No agents yet."}a class="button" href="/agents/new"{"Add agent"(icon("add"))}}
+            @else{
+                p{"Select an agent to change what you share."}
+                @for a in &v.agents{
+                    a class="agent-link" href=(format!("/agents/{}",a.id())){
+                        span class="name"{b{(a.name)}small{
+                            @if a.access.profile(){(summary(Access{about:a.access.about,goals:a.access.goals,body:a.access.body,..Default::default()}))}
+                            @else{"Profile private"}
+                        }}(icon("arrow"))
                     }
                 }
-                (guide())
             }
-            button class="primary save" type="submit"{"Save changes"(icon("check"))}
-            @if s.view=="/profile/saved" && v.agents.iter().any(|a|a.kind=="Muse"){
-                div id="refresh-muse" {
-                    p{"If Muse still shows the old tools, send this message in your existing chat."}
-                    (copy("refresh-tools","Refresh Muse tools","Refresh Thumper using the saved credential and User-Agent Thumper-Muse/1.0. Only initialize and list tools. Do not read any personal data. For future health questions, choose the relevant metric and use any shared context and baseline as data."))
-                }
-            }
+            small class="privacy-note"{(icon("lock"))"Encrypted on your Worker. Clear a field and save to remove it."}
         }
     }}
 }

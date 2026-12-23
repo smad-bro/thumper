@@ -38,6 +38,7 @@ pub fn legacy(env: &Env) -> Outcome<Vault> {
             kind: "MCP".into(),
             digest: d.trim().into(),
             created: 0,
+            access_updated: None,
         })
         .collect();
     Ok(Vault {
@@ -63,6 +64,9 @@ pub fn is_page(path: &str) -> bool {
         "/" | "/agents"
             | "/agents/new"
             | "/profile"
+            | "/reports"
+            | "/reports/updates"
+            | "/reports.csv"
             | "/google"
             | "/thumper.css"
             | "/favicon.svg"
@@ -71,6 +75,7 @@ pub fn is_page(path: &str) -> bool {
             | "/thumper_browser_bg.wasm"
             | CALLBACK
     ) || path.starts_with("/setup/")
+        || path.starts_with("/agents/")
 }
 fn asset(mime: &str, body: &[u8]) -> Outcome<Response> {
     let mut res = Response::from_bytes(body.to_vec())?;
@@ -154,12 +159,7 @@ async fn save(db: &D1Database, key: &str, v: &Vault, prior: &str) -> Outcome<()>
     }
     Ok(())
 }
-pub async fn record(db: &D1Database, id: &str) -> Outcome<()> {
-    let at = now();
-    change(db,"INSERT INTO settings(id,value) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value WHERE CAST(value AS INTEGER) < ?",
- &[js(&format!("use:{id}")),js(&at.to_string()),JsValue::from_f64((at-59) as f64)]).await?;
-    Ok(())
-}
+pub(super) mod usage;
 #[derive(serde::Deserialize)]
 struct Row {
     id: String,
@@ -489,11 +489,97 @@ pub async fn handle(
             save(db, &key, &v, &prior).await?;
             redirect("/google")
         }
+        "/reports" | "/reports.csv" | "/reports/updates" | "/setup/latest" if v.linked() => {
+            let query: Fields = url.query_pairs().into_owned().collect();
+            let updates = matches!(path, "/reports/updates" | "/setup/latest");
+            let days = match query.get("days").map(String::as_str) {
+                Some("30") => 30,
+                None | Some("7") if !updates => 7,
+                None => 30,
+                _ => return Err(BAD),
+            };
+            let selected = query.get("agent").map(String::as_str).unwrap_or("");
+            if !selected.is_empty() && (updates || !v.agents.iter().any(|a| a.id() == selected)) {
+                return Err(BAD);
+            }
+            let mut report = usage::load(db, &v, days, selected).await?;
+            if path == "/reports.csv" {
+                let mut response = Response::ok(report.csv())?;
+                let headers = response.headers_mut();
+                headers.set("Content-Type", "text/csv; charset=utf-8")?;
+                headers.set(
+                    "Content-Disposition",
+                    "attachment; filename=\"thumper-usage.csv\"",
+                )?;
+                return Ok(response);
+            }
+            if path == "/setup/latest" {
+                if !env
+                    .rate_limiter("LIMITER")?
+                    .limit("owner-latest".into())
+                    .await?
+                    .success
+                {
+                    return Err(Fault(429, "rate_limited"));
+                }
+                report.freshness = Some(usage::latest(&v).await?);
+            }
+            let used = uses(db).await?;
+            page(ui::report_page(
+                &ui::Screen {
+                    v: &v,
+                    view: if updates {
+                        "/reports/updates"
+                    } else {
+                        "/reports"
+                    },
+                    origin: &origin,
+                    csrf: &s.csrf,
+                    revision: &revision,
+                    used: &used,
+                    issued: None,
+                    has_login: can_login(&v, env),
+                },
+                &report,
+            ))
+        }
+        "/setup/access" if v.linked() => {
+            let id = field("id")?;
+            let agent = v.agents.iter_mut().find(|a| a.id() == id).ok_or(STALE)?;
+            agent.access = Access::parse(&fields, "").ok_or(STALE)?;
+            agent.access_updated = Some(now());
+            save(db, &key, &v, &prior).await?;
+            redirect(&format!("/agents/{id}?saved=1"))
+        }
+        _ if path.starts_with("/agents/") && path != "/agents/new" && v.linked() => {
+            let id = path.strip_prefix("/agents/").ok_or(BAD)?;
+            let agent = v
+                .agents
+                .iter()
+                .find(|a| a.id() == id)
+                .ok_or(Fault(404, "not_found"))?;
+            let used = uses(db).await?;
+            page(ui::agent_page(
+                &ui::Screen {
+                    v: &v,
+                    view: path,
+                    origin: &origin,
+                    csrf: &s.csrf,
+                    revision: &revision,
+                    used: &used,
+                    issued: None,
+                    has_login: can_login(&v, env),
+                },
+                agent,
+                url.query() == Some("saved=1"),
+            ))
+        }
         "/setup/profile" if v.linked() => {
             let profile = Profile::parse(&fields).ok_or(Fault(400, "profile"))?;
-            for (i, agent) in v.agents.iter_mut().enumerate() {
-                agent.access = Access::parse(&fields, &format!("{i}-")).ok_or(STALE)?;
+            if field("profile_only")? != "yes" {
+                return Err(STALE);
             }
+            v.profile_updated = Some(now());
             v.profile = profile;
             save(db, &key, &v, &prior).await?;
             redirect("/profile?saved=1")
@@ -540,6 +626,7 @@ pub async fn handle(
                 &[js(&format!("use:{id}"))],
             )
             .await?;
+            usage::remove(db, Some(id)).await?;
             redirect("/agents")
         }
         "/setup/disconnect" => {
@@ -562,6 +649,7 @@ pub async fn handle(
                 &[js("pending")],
             )
             .await?;
+            usage::remove(db, None).await?;
             cookie("", 0)
         }
         "/profile" => render(

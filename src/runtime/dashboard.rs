@@ -1,0 +1,502 @@
+//! The browser session cannot authorize REST or MCP. Agent keys cannot open the dashboard.
+use super::*;
+use crate::{
+    ui,
+    vault::{
+        self, Agent, CALLBACK, Client, Pending, SCOPES, Session, digest, open, random, same, seal,
+    },
+};
+use std::collections::BTreeMap;
+type Fields = BTreeMap<String, String>;
+const STALE: Fault = Fault(409, "stale");
+const STORE: Fault = Fault(503, "storage");
+const DENIED: Fault = Fault(403, "session");
+const COOKIE: &str = "__Host-thumper";
+fn now() -> i64 {
+    Date::now().as_millis() as i64 / 1000
+}
+fn js(s: &str) -> JsValue {
+    JsValue::from_str(s)
+}
+pub fn password(env: &Env) -> Outcome<String> {
+    env.secret("SETUP_PASSWORD")
+        .ok()
+        .map(|s| s.to_string())
+        .filter(|s| vault::strong(s))
+        .ok_or(CONFIG)
+}
+pub fn legacy(env: &Env) -> Outcome<Vault> {
+    let get = |n: &str| env.secret(n).map(|s| s.to_string()).map_err(|_| CONFIG);
+    let agents = get("AGENT_DIGESTS")?
+        .split(',')
+        .take(32)
+        .enumerate()
+        .map(|(i, d)| Agent {
+            name: format!("Imported key {}", i + 1),
+            kind: "MCP".into(),
+            digest: d.trim().into(),
+            created: 0,
+        })
+        .collect();
+    Ok(Vault {
+        agents,
+        client: Client {
+            id: get("GOOGLE_CLIENT_ID")?,
+            secret: get("GOOGLE_CLIENT_SECRET")?,
+        },
+        refresh: get("GOOGLE_REFRESH_TOKEN")?,
+        offset: env
+            .var("UTC_OFFSET_MINUTES")
+            .ok()
+            .and_then(|s| s.to_string().parse().ok())
+            .filter(|n| (-720..=840).contains(n))
+            .ok_or(CONFIG)?,
+        granted: SCOPES.map(String::from).into(),
+        ..Vault::default()
+    })
+}
+pub fn is_page(path: &str) -> bool {
+    matches!(
+        path,
+        "/" | "/agents"
+            | "/agents/new"
+            | "/google"
+            | "/thumper.css"
+            | "/favicon.svg"
+            | "/thumper_browser.js"
+            | "/thumper_browser_bg.wasm"
+            | CALLBACK
+    ) || path.starts_with("/setup/")
+}
+fn asset(mime: &str, body: &[u8]) -> Outcome<Response> {
+    let mut res = Response::from_bytes(body.to_vec())?;
+    res.headers_mut().set("Content-Type", mime)?;
+    Ok(res)
+}
+fn page(body: String) -> Outcome<Response> {
+    Ok(Response::from_html(body)?)
+}
+fn redirect(to: &str) -> Outcome<Response> {
+    let mut r = Response::empty()?.with_status(303);
+    r.headers_mut().set("Location", to)?;
+    Ok(r)
+}
+fn cookie(value: &str, ttl: i64) -> Outcome<Response> {
+    let mut res = redirect("/")?;
+    res.headers_mut().set(
+        "Set-Cookie",
+        &format!("{COOKIE}={value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={ttl}"),
+    )?;
+    Ok(res)
+}
+async fn get(db: &D1Database, id: &str) -> Outcome<Option<String>> {
+    db.prepare("SELECT value FROM settings WHERE id=?")
+        .bind(&[js(id)])?
+        .first(Some("value"))
+        .await
+        .map_err(|_| STORE)
+}
+async fn change(db: &D1Database, sql: &str, params: &[JsValue]) -> Outcome<usize> {
+    db.prepare(sql)
+        .bind(params)?
+        .run()
+        .await
+        .map_err(|_| STORE)?
+        .meta()?
+        .and_then(|m| m.changes)
+        .ok_or(STORE)
+}
+async fn init(db: &D1Database, env: &Env, key: &str) -> Outcome<()> {
+    db.exec("CREATE TABLE IF NOT EXISTS settings (id TEXT PRIMARY KEY,value TEXT NOT NULL)")
+        .await
+        .map_err(|_| STORE)?;
+    if get(db, "vault").await?.is_none() {
+        let mut v = Vault::default();
+        // One-time migration of a v0.1 deployment. Never fall back to old grants after unpairing.
+        if env.secret("AGENT_DIGESTS").is_ok() {
+            v = legacy(env)?;
+            if let Ok(id) = verify(&v).await {
+                v.owner = id;
+                v.checked = Some(now());
+            } else {
+                v.failed = true;
+            }
+        }
+        let sealed = seal(key, "vault", &v).ok_or(STORE)?;
+        change(
+            db,
+            "INSERT OR IGNORE INTO settings VALUES ('vault',?)",
+            &[js(&sealed)],
+        )
+        .await?;
+    }
+    Ok(())
+}
+pub async fn config(db: &D1Database, key: &str) -> Outcome<(Vault, String)> {
+    let raw = get(db, "vault").await?.ok_or(CONFIG)?;
+    Ok((open(key, "vault", &raw).ok_or(STORE)?, raw))
+}
+async fn save(db: &D1Database, key: &str, v: &Vault, prior: &str) -> Outcome<()> {
+    let sealed = seal(key, "vault", v).ok_or(STORE)?;
+    if change(
+        db,
+        "UPDATE settings SET value=? WHERE id='vault' AND value=?",
+        &[js(&sealed), js(prior)],
+    )
+    .await?
+        != 1
+    {
+        return Err(STALE);
+    }
+    Ok(())
+}
+pub async fn record(db: &D1Database, id: &str) -> Outcome<()> {
+    let at = now();
+    change(db,"INSERT INTO settings(id,value) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value WHERE CAST(value AS INTEGER) < ?",
+ &[js(&format!("use:{id}")),js(&at.to_string()),JsValue::from_f64((at-59) as f64)]).await?;
+    Ok(())
+}
+#[derive(serde::Deserialize)]
+struct Row {
+    id: String,
+    value: String,
+}
+async fn uses(db: &D1Database) -> Outcome<BTreeMap<String, i64>> {
+    let rows = db
+        .prepare("SELECT id,value FROM settings WHERE id LIKE 'use:%'")
+        .all()
+        .await?
+        .results::<Row>()?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|r| Some((r.id.strip_prefix("use:")?.into(), r.value.parse().ok()?)))
+        .collect())
+}
+async fn form(req: &mut Request, origin: &str) -> Outcome<Fields> {
+    if req.headers().get("Origin")?.as_deref() != Some(origin) {
+        return Err(DENIED);
+    }
+    let ct = req.headers().get("Content-Type")?.unwrap_or_default();
+    if ct.split(';').next() != Some("application/x-www-form-urlencoded") {
+        return Err(BAD);
+    }
+    let mut fields = Fields::new();
+    for (k, v) in form_urlencoded::parse(&bounded_body(req).await?) {
+        if fields.insert(k.into_owned(), v.into_owned()).is_some() {
+            return Err(BAD);
+        }
+    }
+    Ok(fields)
+}
+async fn identity(token: &str) -> Outcome<String> {
+    let init = RequestInit::new();
+    init.headers
+        .set("Authorization", &format!("Bearer {token}"))?;
+    let who = send(
+        "https://health.googleapis.com/v4/users/me/identity",
+        init,
+        false,
+    )
+    .await?;
+    who["healthUserId"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(digest)
+        .ok_or(UPSTREAM)
+}
+async fn verify(v: &Vault) -> Outcome<String> {
+    identity(&access_token(v).await?).await
+}
+async fn callback(
+    url: &url::Url,
+    db: &D1Database,
+    key: &str,
+    session: &Session,
+    mut v: Vault,
+    prior: &str,
+) -> Outcome<Response> {
+    let raw = get(db, "pending").await?.ok_or(STALE)?;
+    let p = open::<Pending>(key, "oauth", &raw).ok_or(STALE)?;
+    let params: Fields = url.query_pairs().into_owned().collect();
+    let state = params.get("state").ok_or(STALE)?;
+    if !p.valid(session, state, &digest(prior), now()) {
+        return Err(STALE);
+    }
+    if change(
+        db,
+        "DELETE FROM settings WHERE id='pending' AND value=?",
+        &[js(&raw)],
+    )
+    .await?
+        != 1
+    {
+        return Err(STALE);
+    }
+    let code = params.get("code").ok_or(Fault(400, "cancelled"))?;
+    let body = form_urlencoded::Serializer::new(String::new())
+        .extend_pairs([
+            ("code", code.as_str()),
+            ("client_id", &p.client.id),
+            ("client_secret", &p.client.secret),
+            (
+                "redirect_uri",
+                &format!("{}{CALLBACK}", url.origin().ascii_serialization()),
+            ),
+            ("grant_type", "authorization_code"),
+            ("code_verifier", &p.verifier),
+        ])
+        .finish();
+    let data = exchange(&body).await?;
+    let scopes = data["scope"]
+        .as_str()
+        .and_then(vault::granted)
+        .ok_or(Fault(403, "scope_or_api_denied"))?;
+    let refresh = data["refresh_token"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or(Fault(400, "reconnect_google"))?;
+    let owner = identity(data["access_token"].as_str().ok_or(UPSTREAM)?).await?;
+    if v.linked() && !same(&v.owner, &owner) {
+        return Err(Fault(409, "different_account"));
+    }
+    v = Vault {
+        client: p.client,
+        offset: p.offset,
+        owner,
+        web: true,
+        refresh: refresh.into(),
+        granted: scopes,
+        checked: Some(now()),
+        failed: false,
+        expires: data["refresh_token_expires_in"]
+            .as_i64()
+            .and_then(|x| now().checked_add(x)),
+        ..v
+    };
+    save(db, key, &v, prior).await?;
+    redirect(if v.agents.is_empty() {
+        "/agents/new"
+    } else {
+        "/"
+    })
+}
+pub async fn handle(
+    req: &mut Request,
+    env: &Env,
+    db: &D1Database,
+    url: &url::Url,
+) -> Outcome<Response> {
+    let path = url.path();
+    let origin = url.origin().ascii_serialization();
+    let post = path.starts_with("/setup/");
+    if req.method() != if post { Method::Post } else { Method::Get } {
+        return Err(Fault(405, "method_not_allowed"));
+    }
+    match path {
+        "/thumper.css" => return asset("text/css", include_bytes!("../style.css")),
+        "/favicon.svg" => {
+            return asset(
+                "image/svg+xml",
+                br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8"/><path fill="none" stroke="#c2fb48" stroke-width="2.5" stroke-linejoin="round" d="M3 16H9L13 5 19 27 23 16H29"/></svg>"##,
+            );
+        }
+        "/thumper_browser.js" => {
+            return asset(
+                "text/javascript",
+                include_bytes!(concat!(env!("OUT_DIR"), "/thumper_browser.js")),
+            );
+        }
+        "/thumper_browser_bg.wasm" => {
+            return asset(
+                "application/wasm",
+                include_bytes!(concat!(env!("OUT_DIR"), "/thumper_browser_bg.wasm")),
+            );
+        }
+        _ => {}
+    }
+    let key = password(env)?;
+    let ctx = format!("session:{origin}");
+    let fields = if post {
+        form(req, &origin).await?
+    } else {
+        Fields::new()
+    };
+    let field = |s: &str| fields.get(s).map(String::as_str).ok_or(BAD);
+    if path == "/setup/login" {
+        let ip = req.headers().get("CF-Connecting-IP")?.unwrap_or_default();
+        if !env
+            .rate_limiter("LIMITER")?
+            .limit(format!("login:{}", digest(&ip)))
+            .await?
+            .success
+        {
+            return Err(Fault(429, "rate_limited"));
+        }
+        if !same(&key, field("password")?) {
+            return Ok(page(ui::login(true))?.with_status(401));
+        }
+        init(db, env, &key).await?;
+        let s = Session {
+            csrf: random().ok_or(CONFIG)?,
+            expires: now() + 1800,
+        };
+        let cookie_value = seal(&key, &ctx, &s).ok_or(CONFIG)?;
+        change(
+            db,
+            "DELETE FROM settings WHERE id LIKE 'session:%' AND CAST(value AS INTEGER)<=?",
+            &[JsValue::from_f64(now() as f64)],
+        )
+        .await?;
+        change(
+            db,
+            "INSERT INTO settings VALUES (?,?)",
+            &[
+                js(&format!("session:{}", digest(&s.csrf))),
+                js(&s.expires.to_string()),
+            ],
+        )
+        .await?;
+        return cookie(&cookie_value, 1800);
+    }
+    let cookies = req.headers().get("Cookie")?.unwrap_or_default();
+    let Some(s) = cookies
+        .split(';')
+        .find_map(|c| c.trim().strip_prefix("__Host-thumper="))
+        .and_then(|v| open::<Session>(&key, &ctx, v))
+        .filter(|s| s.expires > now())
+    else {
+        if post || path == CALLBACK {
+            return Err(DENIED);
+        }
+        return page(ui::login(false));
+    };
+    let sid = format!("session:{}", digest(&s.csrf));
+    if get(db, &sid).await?.is_none() {
+        return Err(DENIED);
+    }
+    if post && !same(field("csrf")?, &s.csrf) {
+        return Err(DENIED);
+    }
+    if path == "/setup/logout" {
+        change(db, "DELETE FROM settings WHERE id=?", &[js(&sid)]).await?;
+        return cookie("", 0);
+    }
+    let (mut v, prior) = config(db, &key).await?;
+    let revision = digest(&prior);
+    if post && field("revision")? != revision {
+        return Err(STALE);
+    }
+    let render = |v: &Vault, view: &str, used: &BTreeMap<String, i64>, issued: Option<&str>| {
+        page(ui::dashboard(ui::Screen {
+            v,
+            view,
+            origin: &origin,
+            csrf: &s.csrf,
+            revision: &revision,
+            used,
+            issued,
+        }))
+    };
+    match path {
+        CALLBACK => callback(url, db, &key, &s, v, &prior).await,
+        "/setup/start" | "/setup/renew" | "/setup/offset" => {
+            let offset = field("offset")?
+                .parse::<i32>()
+                .ok()
+                .filter(|n| (-720..=840).contains(n))
+                .ok_or(BAD)?;
+            if path == "/setup/offset" {
+                v.offset = offset;
+                save(db, &key, &v, &prior).await?;
+                return redirect("/google");
+            }
+            let client = if path == "/setup/renew" && v.web {
+                v.client.clone()
+            } else {
+                Client::parse(field("client_id")?, field("client_secret")?)
+                    .ok_or(Fault(400, "client"))?
+            };
+            let pending = Pending {
+                client,
+                csrf: s.csrf,
+                revision,
+                offset,
+                expires: now() + 600,
+                state: random().ok_or(CONFIG)?,
+                verifier: random().ok_or(CONFIG)?,
+            };
+            let encoded = seal(&key, "oauth", &pending).ok_or(STORE)?;
+            change(
+                db,
+                "INSERT OR REPLACE INTO settings VALUES ('pending',?)",
+                &[js(&encoded)],
+            )
+            .await?;
+            redirect(pending.url(&origin).ok_or(CONFIG)?.as_str())
+        }
+        "/setup/check" if v.linked() => {
+            match verify(&v).await {
+                Ok(owner) if v.owner.is_empty() || same(&v.owner, &owner) => {
+                    v.owner = owner;
+                    v.checked = Some(now());
+                    v.failed = false
+                }
+                _ => v.failed = true,
+            }
+            save(db, &key, &v, &prior).await?;
+            redirect("/google")
+        }
+        "/setup/issue" => {
+            let kind = field("kind")?;
+            let name = fields
+                .get("name")
+                .map(|n| n.trim())
+                .filter(|n| !n.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| {
+                    let mut label = kind.to_string();
+                    for i in 2..=vault::MAX_KEYS + 1 {
+                        if !v.agents.iter().any(|a| a.name == label) {
+                            break;
+                        }
+                        label = format!("{kind} {i}");
+                    }
+                    label
+                });
+            let token = v.issue(&name, kind, now()).ok_or(Fault(400, "agent"))?;
+            save(db, &key, &v, &prior).await?;
+            render(&v, "/issued", &BTreeMap::new(), Some(&token))
+        }
+        "/setup/revoke" => {
+            let id = field("id")?;
+            let old = v.agents.len();
+            v.agents.retain(|a| a.id() != id);
+            if old == v.agents.len() {
+                return Err(STALE);
+            }
+            save(db, &key, &v, &prior).await?;
+            change(
+                db,
+                "DELETE FROM settings WHERE id=?",
+                &[js(&format!("use:{id}"))],
+            )
+            .await?;
+            redirect("/agents")
+        }
+        "/setup/disconnect" => {
+            if field("confirm")? != "yes" {
+                return Err(BAD);
+            }
+            save(db, &key, &Vault::default(), &prior).await?;
+            change(
+                db,
+                "DELETE FROM settings WHERE id LIKE 'use:%' OR id=?",
+                &[js("pending")],
+            )
+            .await?;
+            redirect("/google")
+        }
+        "/" | "/agents" | "/agents/new" | "/google" => render(&v, path, &uses(db).await?, None),
+        _ => Err(Fault(404, "not_found")),
+    }
+}

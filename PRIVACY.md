@@ -6,7 +6,11 @@ Thumper's use of information received from Google Health API adheres to the [Goo
 
 ## What happens when you connect
 
-The local setup client requests read-only access to wearable activity, sleep and health measurements. Google identifies your account and verifies that Google Health is linked. Thumper does not retain the identity response. Your computer receives the offline OAuth grant and a separate random key for each agent. Deployment sends the Google credentials and agent key digests to your Cloudflare account over HTTPS.
+The dashboard requests read-only access to wearable activity, sleep and health measurements. The optional JSON importer reads your Google web client file in the browser. Submitting the form sends the ID and secret to your own Worker. Google handles consent. Thumper verifies the linked Google Health identity and keeps its digest so reconnecting cannot silently transfer existing keys to a different account.
+
+The Worker keeps Google credentials, permissions, identity digest, connection metadata, time offset, agent labels and key digests in an encrypted configuration in your D1 database. It also stores temporary encrypted OAuth state, expiring session references and approximate last-request times by key ID. The owner session uses a secure HTTP-only cookie. Keys appear once when created. The separate terminal installation stores credentials locally and in Worker secrets.
+
+Choosing an agent creates a key locally on the Worker. The Muse shortcut copies a setup message containing your MCP endpoint to your clipboard and opens Muse. You decide whether to send it. The VS Code link passes your endpoint and a password prompt definition to the application. Neither shortcut contains the key. Your OS or clipboard manager may retain values you copy.
 
 ## What happens when you ask a question
 
@@ -16,4 +20,4 @@ Do not share an agent key until you have reviewed the recipient's policies and c
 
 ## Stop sharing or remove data
 
-Remove the connector and revoke its key, revoke Thumper in [Google account connections](https://myaccount.google.com/connections), delete the Worker and remove private files and backups. Contact any agent service to remove retained conversations or results. These steps leave original records in Google Health unchanged.
+Revoke a key in **Agents** and remove the connector. To stop all access, disconnect under **Google Health** and revoke Thumper in [Google account connections](https://myaccount.google.com/connections). Disconnect removes the active grant and keys from the dashboard. For complete removal, delete the Worker, D1 database, unused OAuth clients, imports, old deployment secrets, private files and backups. Providers may retain historical backups under their retention policies. Contact any agent service to remove retained conversations or results. These steps leave original records in Google Health unchanged.

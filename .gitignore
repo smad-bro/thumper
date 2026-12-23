@@ -16,3 +16,7 @@ client_secret*.json
 *.token
 google.json
 agent.key
+
+!.dev.vars.example
+/browser/target/
+/.impeccable/

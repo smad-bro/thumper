@@ -1,5 +1,7 @@
 use crate::health::{METRICS, Signal, Window, signals};
-use crate::protocol::{self, Action, authorized};
+use crate::protocol::{self, Action};
+use crate::vault::Vault;
+mod dashboard;
 use chrono::{DateTime, TimeDelta};
 use futures::{
     FutureExt, StreamExt,
@@ -34,25 +36,36 @@ fn error(f: Fault) -> Result<Response> {
 pub async fn main(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
     let mut res = match route(&mut req, &env).await {
         Ok(r) => r,
+        Err(f) if dashboard::is_page(&req.path()) => {
+            Response::from_html(crate::ui::problem(f.1))?.with_status(f.0)
+        }
         Err(f) => error(f)?,
     };
     let status = res.status_code();
     let h = res.headers_mut();
     h.set("Cache-Control", "no-store, private")?;
     h.set("X-Content-Type-Options", "nosniff")?;
-    h.set("Referrer-Policy", "no-referrer")?;
+    h.set("Referrer-Policy", "same-origin")?;
     h.set(
         "Content-Security-Policy",
-        "default-src 'none'; frame-ancestors 'none'",
+        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; style-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self'; form-action 'self' https://accounts.google.com",
     )?;
-    if status == 401 {
+    h.set("X-Robots-Tag", "noindex, nofollow")?;
+    if status == 401 && !dashboard::is_page(&req.path()) {
         h.set("WWW-Authenticate", "Bearer realm=\"thumper\"")?
     }
     if status == 429 {
         h.set("Retry-After", "60")?
     }
     if status == 405 {
-        h.set("Allow", if req.path() == "/mcp" { "POST" } else { "GET" })?
+        h.set(
+            "Allow",
+            if req.path() == "/mcp" || req.path().starts_with("/setup/") {
+                "POST"
+            } else {
+                "GET"
+            },
+        )?
     }
     Ok(res)
 }
@@ -67,15 +80,45 @@ async fn route(req: &mut Request, env: &Env) -> Outcome<Response> {
     {
         return Err(Fault(403, "origin_denied"));
     }
+    let database = env.d1("THUMPER_DB").ok();
+    if let Some(db) = &database
+        && dashboard::is_page(url.path())
+    {
+        return dashboard::handle(req, env, db, &url).await;
+    }
     let auth = req.headers().get("Authorization")?.unwrap_or_default();
-    let keys = env.secret("AGENT_DIGESTS").map_err(|_| CONFIG)?.to_string();
-    if !authorized(&auth, &keys) {
-        return Err(Fault(401, "unauthorized"));
+    let denied = Fault(401, "unauthorized");
+    if !auth.starts_with("Bearer thp_") || auth.len() != 54 {
+        return Err(denied);
     }
     let limiter = env.rate_limiter("LIMITER").map_err(|_| CONFIG)?;
+    let ip = req.headers().get("CF-Connecting-IP")?.unwrap_or_default();
+    if !limiter
+        .limit(format!("api:{}", crate::vault::digest(&ip)))
+        .await?
+        .success
+    {
+        return Err(Fault(429, "rate_limited"));
+    }
+    let config = if let Some(db) = &database {
+        dashboard::config(db, &dashboard::password(env)?).await?.0
+    } else {
+        dashboard::legacy(env)?
+    };
+    let id = config.authorize(&auth).ok_or(denied)?;
     if !limiter.limit("authorized".into()).await?.success {
         return Err(Fault(429, "rate_limited"));
     }
+    let res = api(req, &url, &config).await?;
+    if let Some(db) = database
+        && (200..300).contains(&res.status_code())
+        && (url.path() == "/mcp" || url.path().starts_with("/v1/"))
+    {
+        let _ = dashboard::record(&db, &id).await;
+    }
+    Ok(res)
+}
+async fn api(req: &mut Request, url: &url::Url, config: &Vault) -> Outcome<Response> {
     if url.path() == "/mcp" {
         if req.method() != Method::Post {
             return Err(Fault(405, "method_not_allowed"));
@@ -98,15 +141,7 @@ async fn route(req: &mut Request, env: &Env) -> Outcome<Response> {
         {
             return Err(Fault(415, "expected_json"));
         }
-        let mut bytes = Vec::new();
-        let mut body = req.stream().map_err(|_| BAD)?;
-        while let Some(chunk) = body.next().await {
-            let chunk = chunk.map_err(|_| BAD)?;
-            if bytes.len() + chunk.len() > 16384 {
-                return Err(Fault(413, "body_too_large"));
-            }
-            bytes.extend(chunk)
-        }
+        let bytes = bounded_body(req).await?;
         let Ok(input) = serde_json::from_slice::<Value>(&bytes) else {
             return Ok(reply(
                 400,
@@ -116,7 +151,7 @@ async fn route(req: &mut Request, env: &Env) -> Outcome<Response> {
         let message = match protocol::rpc(&input) {
             Action::Accepted => return Ok(Response::empty()?.with_status(202)),
             Action::Reply(v) => v,
-            Action::Read { id, args } => match read(env, args).await {
+            Action::Read { id, args } => match read(config, args).await {
                 Ok(data) => protocol::tool_result(&id, &data, false),
                 Err(Fault(400, _)) => protocol::rpc_error(&id, -32602, "Invalid arguments"),
                 Err(f) => protocol::tool_result(&id, &json!({"error":f.1}), true),
@@ -152,7 +187,20 @@ async fn route(req: &mut Request, env: &Env) -> Outcome<Response> {
             _ => return Err(BAD),
         }
     }
-    Ok(reply(200, read(env, args).await?)?)
+    Ok(reply(200, read(config, args).await?)?)
+}
+
+async fn bounded_body(req: &mut Request) -> Outcome<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let mut body = req.stream().map_err(|_| BAD)?;
+    while let Some(chunk) = body.next().await {
+        let chunk = chunk.map_err(|_| BAD)?;
+        if bytes.len() + chunk.len() > 16384 {
+            return Err(Fault(413, "body_too_large"));
+        }
+        bytes.extend(chunk);
+    }
+    Ok(bytes)
 }
 
 fn openapi(origin: &str) -> Value {
@@ -170,7 +218,7 @@ fn openapi(origin: &str) -> Value {
  "components":{"securitySchemes":{"agent":{"type":"http","scheme":"bearer"}}},"security":[{"agent":[]}]})
 }
 
-async fn read(env: &Env, args: Value) -> Outcome<Value> {
+async fn read(config: &Vault, args: Value) -> Outcome<Value> {
     let obj = args.as_object().ok_or(BAD)?;
     if obj
         .keys()
@@ -188,18 +236,11 @@ async fn read(env: &Env, args: Value) -> Outcome<Value> {
         .get("until")
         .map(|x| x.as_str().ok_or(BAD))
         .transpose()?;
-    let offset = env
-        .var("UTC_OFFSET_MINUTES")
-        .map_err(|_| CONFIG)?
-        .to_string()
-        .parse::<i64>()
-        .ok()
-        .filter(|x| (-720..=840).contains(x))
-        .ok_or(CONFIG)?;
+    let offset = i64::from(config.offset);
     let now = DateTime::from_timestamp_millis(Date::now().as_millis() as i64).ok_or(CONFIG)?;
     let today = (now + TimeDelta::minutes(offset)).date_naive();
     let w = Window::parse(today, metric, days, until).ok_or(BAD)?;
-    let access = access_token(env).await?;
+    let access = access_token(config).await?;
     let results = stream::iter(selected.iter().copied())
         .map(|s| {
             let token = &access;
@@ -228,22 +269,16 @@ async fn read(env: &Env, args: Value) -> Outcome<Value> {
     )
 }
 
-// No device history or account state is persisted. One token exchange per read,
+// No device history is persisted. One token exchange per read,
 // shared across all signal queries for that request.
-async fn access_token(env: &Env) -> Outcome<String> {
-    let get = |name: &str| env.secret(name).map(|s| s.to_string()).map_err(|_| CONFIG);
+async fn access_token(config: &Vault) -> Outcome<String> {
     let form = form_urlencoded::Serializer::new(String::new())
-        .append_pair("client_id", &get("GOOGLE_CLIENT_ID")?)
-        .append_pair("client_secret", &get("GOOGLE_CLIENT_SECRET")?)
-        .append_pair("refresh_token", &get("GOOGLE_REFRESH_TOKEN")?)
+        .append_pair("client_id", &config.client.id)
+        .append_pair("client_secret", &config.client.secret)
+        .append_pair("refresh_token", &config.refresh)
         .append_pair("grant_type", "refresh_token")
         .finish();
-    let mut init = RequestInit::new();
-    init.headers
-        .set("Content-Type", "application/x-www-form-urlencoded")?;
-    init.with_method(Method::Post)
-        .with_body(Some(JsValue::from_str(&form)));
-    let result = send("https://oauth2.googleapis.com/token", init, true).await?;
+    let result = exchange(&form).await?;
     result["access_token"]
         .as_str()
         .filter(|t| !t.is_empty())
@@ -251,6 +286,14 @@ async fn access_token(env: &Env) -> Outcome<String> {
         .ok_or(UPSTREAM)
 }
 
+async fn exchange(form: &str) -> Outcome<Value> {
+    let mut init = RequestInit::new();
+    init.headers
+        .set("Content-Type", "application/x-www-form-urlencoded")?;
+    init.with_method(Method::Post)
+        .with_body(Some(JsValue::from_str(form)));
+    send("https://oauth2.googleapis.com/token", init, true).await
+}
 async fn fetch_metric(s: Signal, w: Window, token: &str) -> Outcome<Vec<Value>> {
     let mut rows = Vec::new();
     for range in w.chunks(s) {

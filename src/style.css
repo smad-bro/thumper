@@ -1,0 +1,172 @@
+:root {
+  color-scheme: dark;
+  --ink: #f0f3ff;
+  --dim: #a4abc2;
+  --line: #242734;
+  --surface: #10121a;
+  --lime: #c2fb48;
+  --accent: #81bcff;
+}
+* {box-sizing: border-box}
+body {
+  margin: 0;
+  background: #000;
+  color: var(--ink);
+  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  letter-spacing: -.016em;
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: anywhere;
+}
+body.owner {padding-bottom: calc(118px + env(safe-area-inset-bottom))}
+header, main {width: min(100% - 72px, 1060px); margin: auto}
+header, .row, .status, .brand, nav, nav a, .copy, .stats, .choice, .check, .permissions li, summary {
+  display: flex; align-items: center; gap: 12px;
+}
+header, .row, .status, .stats {justify-content: space-between}
+header {height: 94px; position: relative; z-index: 1}
+a {color: var(--accent); text-underline-offset: 4px; text-decoration-thickness: 1px}
+a:hover {color: white}
+.brand {font-size: 23px; font-weight: 550; letter-spacing: -.04em; text-decoration: none; color: var(--ink); gap: 8px}
+.brand svg {width: 32px; height: 32px; color: var(--lime); stroke-width: 2.1}
+svg {flex: none}
+h1, h2, p, ol, ul {margin: 0}
+h1, h2, b, strong, label, legend, button, .button {font-weight: 500}
+h1, h2 {line-height: 1.15; letter-spacing: -.04em; text-wrap: balance}
+h1 {font-size: clamp(32px, 3.2vw, 43px)}
+h2 {font-size: 26px; margin-top: 42px}
+p, ol {margin: 14px 0 20px; color: var(--dim); text-wrap: pretty}
+b, strong {color: var(--ink)}
+ol {padding-left: 22px}
+li + li {margin-top: 12px}
+li::marker {color: var(--ink)}
+code, .copy input {font: 14px/1.55 ui-monospace, "SFMono-Regular", monospace; letter-spacing: -.035em}
+small, .muted, .quiet, summary {color: var(--dim)}
+small {font-size: 14px; display: block; line-height: 1.5}
+button, .button, .quiet {
+  font-family: inherit; letter-spacing: -.017em; font-size: 15px; line-height: 1.2; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border: 0; background: #1b1e2a; color: var(--ink); border-radius: 50px;
+  min-height: 44px; padding: 11px 19px; text-decoration: none; flex-shrink: 0;
+}
+[hidden] {display: none}
+button:hover, .button:hover {background: #292e40}
+button:active, .button:active {transform: scale(.98)}
+.primary {background: var(--lime); color: #111607; font-weight: 550}
+.primary:hover {background: #d6ff87; color: #050900}
+.full {width: 100%; margin-top: 18px; font-size: 16px; height: 49px}
+.quiet, .quiet:hover {padding: 6px 0 6px 10px; background: none; color: var(--dim)}
+.quiet:hover, summary:hover {color: white}
+.danger, [role="alert"] {color: #ffac98}
+.danger {background: #2c1917}
+:focus-visible {outline: 2px solid var(--accent); outline-offset: 4px}
+input, select {
+  display: block; background: var(--surface); border: 1px solid #2b2e3b; color: var(--ink); border-radius: 13px;
+  padding: 12px 14px; min-width: 0; width: 100%; font: inherit; line-height: 1.45;
+}
+label, legend {display: block; margin: 23px 0 8px; font-size: 15px}
+input::placeholder {color: #868ea7}
+.copy {gap: 8px}
+.copy input {height: 48px; text-overflow: ellipsis}
+.copy input:focus {text-overflow: clip}
+.copy button {min-height: 48px}
+.field {margin-bottom: 14px}
+select + button, .check + button, form + form {margin-top: 15px}
+fieldset {border: 0; padding: 0; margin: 27px 0 0}
+legend {padding: 0}
+.choice, .check {cursor: pointer}
+.choice {padding: 16px 4px; margin: 0; border-bottom: 1px solid var(--line); font-size: 17px}
+input[type=radio], input[type=checkbox] {width: 21px; height: 21px; accent-color: var(--lime); margin: 0; flex: none}
+summary {cursor: pointer; list-style: none; min-height: 48px; font-size: 15px}
+summary::-webkit-details-marker {display: none}
+summary::after {content: ""; display: block; width: 8px; height: 8px; flex: none; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(45deg); margin: 0 6px 4px auto}
+details[open] > summary::after {transform: rotate(225deg); margin-bottom: -4px}
+details {margin-top: 20px}
+.gate, .overview {display: grid; grid-template-columns: 46% 47%; justify-content: space-between; align-items: center}
+.gate {min-height: min(730px, 79svh)}
+.gate section {max-width: 390px}
+.gate h1 + p {font-size: 18px}
+.gate details p {font-size: 15px}
+.flow {width: 100%; display: block; height: auto; margin: 6px 0 21px}
+.gate .flow {margin-block: 0 28px}
+.tally {display: flex; align-items: baseline; gap: 13px; color: var(--dim); font-size: 19px; margin: 28px 0 0}
+.tally span {color: var(--ink); font-size: clamp(68px, 6vw, 92px); letter-spacing: -.04em; line-height: 1; font-weight: 250}
+.overview {align-items: start; padding-top: clamp(30px, 6vh, 90px)}
+.signal h1 {font-size: 30px}
+.stats {position: relative; padding: 0 12px; font-variant-numeric: tabular-nums}
+.stats strong {display: block; font-weight: 350; font-size: 32px; letter-spacing: -.04em}
+.directory {padding-top: 38px}
+.status {margin: 26px 0 6px; flex-wrap: wrap; gap: 8px; font-size: 17px}
+.directory .status {margin-top: 0}
+.status strong::before {content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 9px; background: var(--lime)}
+.status:has(+ [role=alert]) strong::before {background: #ffac98}
+.directory .field {margin-top: 30px}
+.row {margin: 41px 0 14px}
+.row h2 {margin: 0}
+.agent {margin: 0; padding: 5px 0; border-top: 1px solid var(--line)}
+.agent summary {padding: 14px 0; font-size: 18px}
+.agent small {margin-top: 3px}
+.agent + small {border-top: 1px solid var(--line); padding-top: 16px}
+.glyph {background: var(--surface); border-radius: 50%; width: 44px; height: 44px; display: grid; place-items: center; color: var(--accent); flex: none}
+.agent:nth-of-type(3n+1) .glyph {color: var(--lime)}
+.agent:nth-of-type(3n+2) .glyph {color: #40e4cb}
+.agent:nth-of-type(3n+3) .glyph {color: #82a9ff}
+.agent .glyph:not([data-used]) {color: var(--dim)}
+.indent {padding: 0 0 22px 56px}
+.permissions {padding: 0; margin: 20px 0 34px}
+.permissions svg {color: var(--lime)}
+.narrow {max-width: 580px; margin: 38px auto 0}
+nav {
+  position: fixed; z-index: 3; bottom: calc(22px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+  gap: 2px; width: min(94%, 423px); padding: 5px; border-radius: 50px;
+  background: rgb(15 17 26 / 92%); border: 1px solid #272b3a; box-shadow: 0 12px 30px #0009; backdrop-filter: blur(18px);
+}
+nav a {color: var(--dim); flex: 1; text-align: center; justify-content: center; gap: 3px; text-decoration: none; min-height: 59px; border-radius: 42px; font-size: 13px; flex-direction: column}
+nav a[aria-current] {background: #222637; color: var(--ink)}
+nav svg {width: 23px; height: 23px}
+@media(max-width: 850px) {
+  header, main {width: min(100% - 40px, 560px)}
+  header {height: 74px}
+  .gate, .overview {display: block; padding-top: 8px}
+  .gate {padding-bottom: 38px}
+  .gate section {margin: auto}
+  .stats {padding: 0}
+  .flow {max-width: 430px; margin: 6px auto 12px}
+  .gate .flow {max-width: 330px; margin: 4px auto 21px}
+  .tally {margin-top: 18px}
+  .directory {padding-top: 23px}
+  .status {font-size: 16px}
+  .status button {font-size: 14px; padding-inline: 14px}
+  .narrow {margin-top: 18px}
+  .gate h1 + p {font-size: 16px; margin-top: 9px}
+  .indent {padding-left: 4px}
+  .copy input {font-size: 16px}
+  nav {bottom: calc(10px + env(safe-area-inset-bottom))}
+}
+@media(max-width: 420px) {
+  .stats small, .agent small {font-size: 13px}
+  .status button {padding-inline: 11px; font-size: 13px}
+  nav a {font-size: 12px}
+  .agent .glyph {width: 37px; height: 37px}
+  .brand {font-size: 21px}
+  h2 {font-size: 24px}
+}
+
+@media(min-width: 851px) {
+  nav {position: absolute; bottom: auto; top: 20px; padding: 4px; width: min(44vw, 440px); background: #0c0e13}
+  nav a {min-height: 44px; flex: auto; flex-direction: row; gap: 8px; font-size: 15px}
+  nav svg {width: 20px; height: 20px}
+  body.owner {padding-bottom: 64px}
+}
+a svg {vertical-align: middle}
+p a svg, .quiet[href^="https"] svg {width: 16px; height: 16px}
+.pick {display:flex; width:100%; text-align:left; background:transparent; border-radius:0; gap:14px; padding:18px 0; border-bottom:1px solid var(--line); font-size:18px; justify-content:flex-start}
+.pick:hover {background:var(--surface)}
+.pick > svg {margin-left:auto; margin-right:6px}
+.pick small {margin-top:6px}
+.pick:nth-of-type(1) .glyph {color:var(--lime)}
+.pick:nth-of-type(2) .glyph {color:#40e4cb}
+.handoff,.done,.indent .button,.indent .primary {margin-top:24px}
+#import-status {margin-top:8px}
+input[type="file"]::file-selector-button {color:var(--ink); border:0; background:#262b40; cursor:pointer; padding:10px 14px; border-radius:20px; margin-right:12px}
+.no-keys {display:flex; align-items:center; gap:18px; margin:32px 0; max-width:350px; color:var(--dim)}
+.no-keys svg {color:var(--lime); width:38px; height:38px}

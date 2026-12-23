@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "thumper",
+  "main": "build/index.js",
+  "compatibility_date": "2026-12-23",
+  "workers_dev": true,
+  "preview_urls": false,
+  "secrets": {"required":["SETUP_PASSWORD"]},
+  "d1_databases": [
+    {"binding":"THUMPER_DB", "database_name":"thumper-private", "database_id":"00000000-0000-0000-0000-000000000000"}
+  ],
+  "ratelimits": [
+    {"name":"LIMITER","namespace_id":"7356231","simple":{"limit":30,"period":60}}
+  ],
+  "observability": {
+    "enabled": true,
+    "logs": {"enabled":true, "invocation_logs":false, "head_sampling_rate":0.01},
+    "traces": {"enabled":true, "head_sampling_rate":0}
+  }
+}

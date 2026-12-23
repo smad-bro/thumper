@@ -1,6 +1,6 @@
 [package]
 name = "thumper"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 publish = false
 description = "Private, read-only Google Health tools for personal agents on Cloudflare Workers"
@@ -16,12 +16,19 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 base64 = "0.22"
 sha2 = "0.10"
 subtle = "2"
+aes-gcm = { version="0.10", default-features=false, features=["aes","alloc"] }
+getrandom = {version="0.2",features=["js"]}
+serde = {version="1", features=["derive"]}
+maud = "0.27"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-worker = "0.9.0"
+worker = {version="0.9.0", features=["d1"]}
 futures = "0.3"
 
 [profile.release]
 opt-level = "s"
 lto = true
 codegen-units = 1
+
+[build-dependencies]
+wasm-bindgen-cli-support = "=0.2.130"

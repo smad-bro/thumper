@@ -2,7 +2,17 @@
 
 Use a dedicated deployment for one Google account. Every configured key can read all supported observations for the connected account. The endpoint is reachable over the Internet and protected by bearer authentication. Do not deploy a public, unauthenticated proxy or let other people use your instance.
 
-## Key management
+## Dashboard deployments
+
+Use a fresh Worker, a dedicated D1 database and a unique random SETUP_PASSWORD of 32 or more characters. Back up the secret in a password manager. The app derives a key from that high-entropy secret with SHA-256 and seals configuration with AES-256-GCM. Short human-generated passwords are unsafe against offline guessing. The encrypted store protects a database copy in isolation. An administrator who controls the Worker or its builds can access credentials. Protect GitHub and Cloudflare, review changes before deployment and disable untrusted previews.
+
+Keep the original secret for existing data. To recover from exposure, disable the Worker route, revoke the grant in Google, rotate Google credentials, and start with a fresh database, secret and agent keys. Restoring old database snapshots or Worker versions can restore revoked access. Delete obsolete credentials after migration.
+
+- Limit each deployment to one owner. Use HTTPS. Login sessions expire after 30 minutes and are invalidated at sign-out. Owner forms check the origin, a session-bound CSRF value and the configuration revision. OAuth uses PKCE and a single-use state bound to the session.
+- Use one key per agent. Issue replacements in **Add agent**, then revoke the old key in **Agents**. Up to 32 keys are supported. An agent key is independent of the owner cookie. Browser sign-in cannot authenticate MCP or REST.
+- The application retains key digests and approximate usage timestamps. Access tokens and observations are processed on demand. Leave request logging and tracing off. Keep client JSON, setup secrets, cookies, keys, callback URLs with codes and screenshots of credentials private.
+
+## Optional terminal deployment
 
 - Generate one independent key per trusted agent. `thumper-setup key /private/new.key` prints only the SHA-256 digest. Append that digest on its own line in your private digests file. Up to 32 digests are accepted.
 - To revoke a key, remove its line and redeploy with `update`. To disable all access quickly, disable the Worker route and revoke the app in [Google connections](https://myaccount.google.com/connections).
@@ -11,7 +21,7 @@ Use a dedicated deployment for one Google account. Every configured key can read
 
 ## Boundaries
 
-Google credentials stay in the operator's private setup files and encrypted Cloudflare secret bindings. The Worker only stores digests of the high-entropy agent keys. It validates requests before calling Google, restricts upstream hosts and data types, denies foreign browser origins, and discards provider error details, identifiers, device IDs, workout notes and location fields.
+The Worker only stores digests of the high-entropy agent keys. It validates requests before calling Google, restricts upstream hosts and data types, denies foreign browser origins, and discards provider error details, identifiers, device IDs, workout notes and location fields.
 
 The rate limiter permits approximately 30 authenticated calls per minute per Cloudflare location across the deployment. This is an abuse control, not an exact global quota. Each successful health query exchanges the refresh grant once and shares the resulting short-lived token among its subrequests. Use Google and Cloudflare limits when planning capacity. Separate deployments isolate owners.
 

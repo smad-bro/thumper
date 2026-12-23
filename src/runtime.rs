@@ -75,11 +75,20 @@ async fn route(req: &mut Request, env: &Env) -> Outcome<Response> {
     if url.scheme() != "https" && !matches!(url.host_str(), Some("localhost" | "127.0.0.1")) {
         return Err(BAD);
     }
-    if let Some(origin) = req.headers().get("Origin")?
-        && origin != url.origin().ascii_serialization()
-    {
-        return Err(Fault(403, "origin_denied"));
-    }
+    // A server-side Muse connector can forward its own origin. This exception
+    // applies only to an MCP POST using an explicitly issued Muse credential.
+    let requested = req.headers().get("Origin")?;
+    let own = url.origin().ascii_serialization();
+    let muse = match requested.as_deref() {
+        None => false,
+        Some(origin) if origin == own => false,
+        Some("https://muse.ai")
+            if url.path() == "/mcp" && req.method() == Method::Post && url.query().is_none() =>
+        {
+            true
+        }
+        _ => return Err(Fault(403, "origin_denied")),
+    };
     let database = env.d1("THUMPER_DB").ok();
     if let Some(db) = &database
         && dashboard::is_page(url.path())
@@ -106,6 +115,14 @@ async fn route(req: &mut Request, env: &Env) -> Outcome<Response> {
         dashboard::legacy(env)?
     };
     let id = config.authorize(&auth).ok_or(denied)?;
+    if muse
+        && !config
+            .agents
+            .iter()
+            .any(|a| a.id() == id && a.kind == "Muse")
+    {
+        return Err(Fault(403, "origin_denied"));
+    }
     if !limiter.limit("authorized".into()).await?.success {
         return Err(Fault(429, "rate_limited"));
     }

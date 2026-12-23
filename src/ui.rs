@@ -358,11 +358,14 @@ fn handoff(kind: &str, origin: &str, id: &str) -> Markup {
     match kind {
         "Muse" => {
             let prompt = format!(
-                "Create a read-only custom connector called Thumper. Use Streamable HTTP MCP at {url} with bearer authentication. Ask me for my API key through the Secure Credentials Store, never in chat. Send the bearer key only to this exact server. List tools to verify get_health. Do not fetch my health data until I ask."
+                "Create a read-only custom connector called Thumper. Use Streamable HTTP MCP at {url} with bearer authentication. Set User-Agent to Thumper-Muse/1.0. Ask me for my API key through the Secure Credentials Store, never in chat. Send the bearer key only to this exact server. Initialize the server and list tools to verify get_health. Do not fetch health data until I ask. If discovery fails, report the HTTP status and error code only, never headers or credentials."
             );
             html! {
             button type="button" class="primary" hidden data-copy=(format!("prompt-{id}")) data-muse=""{"Copy setup & open Muse"(icon("external"))}
             p{"Paste the setup message in Muse, then return here to copy your key. Enter it only in Muse’s secure credential form. If no secure form appears, stop."}
+            details{summary{"Already connected but getting 403?"}
+            p{"Ask Muse to retry tool discovery with the saved key and a descriptive User-Agent. A 403 can happen before Thumper receives the key."}
+            (copy(&format!("retry-{id}"),"Retry message","Retry Thumper with the saved credential and User-Agent Thumper-Muse/1.0. Only initialize and list tools. Do not fetch readings or show credentials. Report the HTTP status and any error code."))}
             details{summary{"Setup message and manual link"}p{(prompt)}
             input id=(format!("prompt-{id}")) type="hidden" value=(prompt);
             (external("Open Muse","https://muse.ai/"))}

@@ -23,7 +23,7 @@ Keep the original secret for existing data. To recover from exposure, disable th
 
 ## Boundaries
 
-The Worker only stores digests of the high-entropy agent keys. It validates requests before calling Google, restricts upstream hosts and data types, denies foreign browser origins, and discards provider error details, identifiers, device IDs, workout notes and location fields.
+The Worker only stores digests of the high-entropy agent keys. It validates requests before calling Google, restricts upstream hosts and data types, rejects foreign origins except for a POST to `/mcp` from exactly `https://muse.ai` with a Muse key, and discards provider error details, identifiers, device IDs, workout notes and location fields.
 
 The rate limiter permits approximately 30 authenticated calls per minute per Cloudflare location across the deployment. This is an abuse control, not an exact global quota. Each successful health query exchanges the refresh grant once and shares the resulting short-lived token among its subrequests. Use Google and Cloudflare limits when planning capacity. Separate deployments isolate owners.
 

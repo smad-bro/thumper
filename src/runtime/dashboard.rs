@@ -74,7 +74,8 @@ pub fn is_page(path: &str) -> bool {
             | "/thumper_browser.js"
             | "/thumper_browser_bg.wasm"
             | CALLBACK
-    ) || path.starts_with("/setup/")
+    ) || crate::agents::artwork(path).is_some()
+        || path.starts_with("/setup/")
         || path.starts_with("/agents/")
 }
 fn asset(mime: &str, body: &[u8]) -> Outcome<Response> {
@@ -298,6 +299,9 @@ pub async fn handle(
     let post = path.starts_with("/setup/");
     if req.method() != if post { Method::Post } else { Method::Get } {
         return Err(Fault(405, "method_not_allowed"));
+    }
+    if let Some((mime, bytes)) = crate::agents::artwork(path) {
+        return asset(mime, bytes);
     }
     match path {
         "/thumper.css" => return asset("text/css", include_bytes!("../style.css")),

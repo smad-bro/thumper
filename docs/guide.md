@@ -2,6 +2,24 @@
 
 [Browser setup](../README.md#1-deploy-to-cloudflare) · [Agent permissions](#agent-permissions) · [Reports](#reports) · [Troubleshooting](#troubleshooting) · [API](#api) · [Development](#development)
 
+## Open an agent
+
+Go to **Agents → Add agent**. Expand **Access for this key** to choose permissions or give the agent a custom name. Click **Open** once. Keep the Thumper tab open for your key.
+
+![Thumper app chooser with web apps, desktop apps and manual MCP and REST setup](agents.png)
+
+| App | What opens | What you do |
+| --- | --- | --- |
+| [Muse](https://muse.ai/) | Muse with a setup message on your clipboard | Check that the message begins with “Create a read-only custom connector” before sending. Enter the key only through the secure Connect form. |
+| [Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) | Claude’s Connectors page | Add a custom web connector named Thumper. Paste the copied MCP URL. Select API key, then Authorization: Bearer. Paste just the key. |
+| [Mistral Vibe](https://docs.mistral.ai/vibe/work/web/connectors/mcp-connectors) | Vibe with the MCP URL on your clipboard | Open Connectors from the sidebar, choose Add Connector → Custom MCP Connector and enter Thumper and the URL. Select Connect, then HTTP Bearer Token. |
+| [VS Code](https://code.visualstudio.com/api/extension-guides/ai/mcp) | An MCP installation prompt | Review the server URL. Install and start Thumper, then enter the key in the password prompt. |
+| [Cursor](https://cursor.com/docs/context/mcp/install-links) or [LM Studio](https://lmstudio.ai/docs/app/mcp/deeplink) | The app’s MCP installer with the URL and an empty credential placeholder | Edit the Thumper entry in personal MCP settings. Replace `<THUMPER_API_KEY>`, including the angle brackets, leaving `Bearer ` before the key. Save and enable the server. |
+
+Desktop shortcuts need the corresponding app installed. Cursor and LM Studio may save the key as plain text in `mcp.json`. Keep it out of project files, shared settings and source control. Use a personal connector for health data.
+
+If the browser blocks a popup or clipboard access, use the link or manual instructions on the key page. For an existing key, open **Agents → your agent → Connection setup**. This reopens setup without issuing another key. App availability and custom connector permissions depend on your account.
+
 ## Agent permissions
 
 For a new connection, open **Agents → Add agent → Access for this key**. Each key starts with daily readings for all three health categories. Use a separate key for each agent. After connecting, check **Last used** under **Agents** to confirm the first successful request.
@@ -120,3 +138,9 @@ npm run deploy -- --dry-run
 The [optional terminal setup](manual.md) creates a separate API-only deployment. It replaces Worker bindings. Never run it over a dashboard installation.
 
 The sign-in button uses [Google’s official branding asset](https://developers.google.com/identity/branding-guidelines). Google retains its rights in that asset and its trademarks.
+
+## App icons
+
+The dashboard serves these files locally. Product names and marks belong to their owners. The MIT license covers Thumper’s code and grants no rights to third-party marks.
+
+[Meta Muse app icon](https://muse.ai/images/landing/brand/muse-app-icon.svg) · [Claude icon](https://claude.com/icon.svg) · [Mistral brand mark](https://mistral.ai/brand/) · [VS Code brand kit](https://code.visualstudio.com/brand) · [Cursor icon](https://cursor.com/marketing-static/favicon.svg) · [LM Studio icon](https://lmstudio.ai/assets/marketing/logo-192x192.png) · [MCP site icon](https://modelcontextprotocol.io/)

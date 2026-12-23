@@ -86,17 +86,22 @@ async fn route(req: &mut Request, env: &Env) -> Outcome<Response> {
     if url.scheme() != "https" && !matches!(url.host_str(), Some("localhost" | "127.0.0.1")) {
         return Err(BAD);
     }
-    // A server-side Muse connector can forward its own origin. This exception
-    // applies only to an MCP POST using an explicitly issued Muse credential.
+    // A hosted connector may forward its own Origin. Accept it only on the
+    // MCP endpoint, then require a key explicitly created for that provider.
     let requested = req.headers().get("Origin")?;
     let own = url.origin().ascii_serialization();
-    let muse = match requested.as_deref() {
-        None => false,
-        Some(origin) if origin == own => false,
-        Some("https://muse.ai")
+    let provider = match requested.as_deref() {
+        None => None,
+        Some(origin) if origin == own => None,
+        Some(origin)
             if url.path() == "/mcp" && req.method() == Method::Post && url.query().is_none() =>
         {
-            true
+            Some(
+                crate::agents::APPS
+                    .iter()
+                    .find(|app| app.site == Some(origin))
+                    .ok_or(Fault(403, "origin_denied"))?,
+            )
         }
         _ => return Err(Fault(403, "origin_denied")),
     };
@@ -124,7 +129,7 @@ async fn route(req: &mut Request, env: &Env) -> Outcome<Response> {
         (dashboard::legacy(env)?, String::new())
     };
     let agent = config.authorize(&auth).ok_or(denied)?;
-    if muse && agent.kind != "Muse" {
+    if provider.is_some_and(|app| agent.kind != app.name) {
         return Err(Fault(403, "origin_denied"));
     }
     if !limiter.limit("authorized".into()).await?.success {

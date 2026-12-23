@@ -12,7 +12,9 @@ The Worker keeps Google credentials, permissions, identity digest, connection me
 
 Enabling Google sign-in links one owner to the dashboard. That separate sign-in requests OpenID identity and email from Google. Thumper uses Google’s user information endpoint and saves a digest of the account identifier. The sign-in flow uses a short-lived secure cookie. It does not save a sign-in refresh token. Some operators configure their own verified Gmail address as a private Worker secret for the first login.
 
-Choosing an agent creates a key locally on the Worker. The Muse shortcut copies a setup message containing your MCP endpoint to your clipboard and opens Muse. You decide whether to send it. The VS Code link passes your endpoint and a password prompt definition to the application. Neither shortcut contains the key. Your OS or clipboard manager may retain values you copy.
+Each selection creates an independent read-only key. Logos load from your Worker. Choosing **Open** requests the selected website or launches the installed app. Muse copies a setup message with the MCP URL. Claude and Mistral Vibe copy the URL for you to paste into their connector settings. You decide whether to send the message or enter credentials.
+
+Desktop install links contain your endpoint and a password prompt or placeholder. The links and setup message exclude API keys, profile details and health data. Only **Copy API key** copies the key. Clipboard managers may retain it. Cursor and LM Studio may store it in plain text in personal settings. Never use a shared workspace for a private health key.
 
 ## Your profile and agent access
 

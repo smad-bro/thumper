@@ -12,6 +12,9 @@ pub fn boot() -> Result<(), JsValue> {
     let Some(doc) = window.document() else {
         return Ok(());
     };
+    if let Some(form) = doc.query_selector("form.chooser")? {
+        bind_picker(form.dyn_into()?, &doc, &window)?;
+    }
     if let Some(sel) = doc.get_element_by_id("local-offset") {
         let minutes = -(js_sys::Date::new_0().get_timezone_offset() as i32);
         sel.dyn_into::<HtmlSelectElement>()?
@@ -87,6 +90,10 @@ pub fn boot() -> Result<(), JsValue> {
         });
         form.add_event_listener_with_callback("submit", handler.as_ref().unchecked_ref())?;
         handler.forget();
+    }
+    let clipboard = window.navigator().clipboard();
+    if clipboard.is_null() || clipboard.is_undefined() {
+        return Ok(());
     }
     let buttons = doc.query_selector_all("button[data-copy]")?;
     for i in 0..buttons.length() {
@@ -165,6 +172,100 @@ pub fn boot() -> Result<(), JsValue> {
         button.remove_attribute("hidden")?;
         handler.forget();
     }
+    Ok(())
+}
+
+fn bind_picker(
+    form: web_sys::HtmlFormElement,
+    doc: &web_sys::Document,
+    window: &web_sys::Window,
+) -> Result<(), JsValue> {
+    let chooser = form.clone();
+    let warning = doc.get_element_by_id("choose-access");
+    if let Some(msg) = warning.clone() {
+        let clear = Closure::<dyn FnMut()>::new(move || {
+            let _ = msg.set_attribute("hidden", "");
+        });
+        form.add_event_listener_with_callback("input", clear.as_ref().unchecked_ref())?;
+        clear.forget();
+    }
+    let w = window.clone();
+    let submit = Closure::<dyn FnMut(web_sys::SubmitEvent)>::new(move |e: web_sys::SubmitEvent| {
+        let Some(button) = e.submitter() else {
+            e.prevent_default();
+            return;
+        };
+        if e.default_prevented() || chooser.has_attribute("aria-busy") {
+            e.prevent_default();
+            return;
+        }
+        let checked = |selector: &str| chooser.query_selector(selector).ok().flatten().is_some();
+        let personal = checked("[name=about]:checked,[name=goals]:checked,[name=body]:checked");
+        let health = checked("[name=daily]:checked,[name=baseline]:checked")
+            && checked("[name=sleep]:checked,[name=activity]:checked,[name=vitals]:checked");
+        if !(personal || health) {
+            e.prevent_default();
+            if let Some(msg) = &warning {
+                let _ = msg.remove_attribute("hidden");
+            }
+            if let Ok(Some(details)) = chooser.query_selector(".new-access") {
+                let _ = details.set_attribute("open", "");
+            }
+            return;
+        }
+        let _ = chooser.set_attribute("aria-busy", "true");
+        let Some(dest) = button.get_attribute("data-launch") else {
+            return;
+        };
+        let target = w.clone();
+        let launch = move || {
+            let _ = target.open_with_url_and_target_and_features(
+                &dest,
+                "_blank",
+                "noopener,noreferrer",
+            );
+        };
+        let Some(text) = button.get_attribute("data-setup") else {
+            launch();
+            return;
+        };
+        // Never send the user to a chat with stale clipboard contents if copying
+        // fails. The response also contains a manual link and setup instructions.
+        let clipboard = w.navigator().clipboard();
+        if clipboard.is_undefined() || clipboard.is_null() {
+            return;
+        }
+        let Some(kind) = button.get_attribute("value") else {
+            return;
+        };
+        let Ok(Some(selected)) = chooser.query_selector("#chosen-app") else {
+            return;
+        };
+        e.prevent_default();
+        let task = clipboard.write_text(&text);
+        let form = chooser.clone();
+        spawn_local(async move {
+            let copied = JsFuture::from(task).await.is_ok();
+            // A native submit doesn't serialize a clicked button. Include its kind
+            // only while building this POST. Re-entering submit events is unreliable.
+            let _ = selected.set_attribute("value", &kind);
+            let _ = selected.set_attribute("name", "kind");
+            let posted = form.submit().is_ok();
+            let _ = selected.remove_attribute("name");
+            if posted && copied {
+                launch();
+            } else if !posted {
+                let _ = form.remove_attribute("aria-busy");
+            }
+        });
+    });
+    form.add_event_listener_with_callback("submit", submit.as_ref().unchecked_ref())?;
+    submit.forget();
+    let reset = Closure::<dyn FnMut()>::new(move || {
+        let _ = form.remove_attribute("aria-busy");
+    });
+    window.add_event_listener_with_callback("pageshow", reset.as_ref().unchecked_ref())?;
+    reset.forget();
     Ok(())
 }
 

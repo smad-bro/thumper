@@ -1,6 +1,6 @@
 # Security
 
-Use a dedicated deployment for one Google account. Every configured key can read all supported observations for the connected account. The endpoint is reachable over the Internet and protected by bearer authentication. Do not deploy a public, unauthenticated proxy or let other people use your instance.
+Use a dedicated deployment for one Google account. Dashboard keys can read only their approved categories and profile fields. The standalone terminal deployment gives every key access to all supported readings. The endpoint is reachable over the Internet and protected by bearer authentication. Do not deploy a public, unauthenticated proxy or let other people use your instance.
 
 ## Dashboard deployments
 
@@ -23,7 +23,11 @@ Keep the original secret for existing data. To recover from exposure, disable th
 
 ## Boundaries
 
-The Worker only stores digests of the high-entropy agent keys. It validates requests before calling Google, restricts upstream hosts and data types, rejects foreign origins except for a POST to `/mcp` from exactly `https://muse.ai` with a Muse key, and discards provider error details, identifiers, device IDs, workout notes and location fields.
+The Worker stores only digests of agent keys. It validates requests before calling Google, restricts upstream hosts and data types, and discards provider error details, identifiers, device IDs, workout notes and location fields.
+
+A hosted connector may forward its exact origin on a query-free `POST /mcp`. Thumper accepts `https://muse.ai` with a Muse key, `https://claude.ai` with a Claude key and `https://chat.mistral.ai` with a Mistral Vibe key. Other foreign origins are rejected. No cross-origin dashboard or REST access is enabled. Server clients can omit Origin, so anyone holding a bearer key can use its permissions. Revoke exposed keys immediately.
+
+App links contain no credentials. Review the Worker URL before pasting a key. Never commit a populated MCP configuration or sync it to shared storage.
 
 The rate limiter permits approximately 30 authenticated calls per minute per Cloudflare location across the deployment. This is an abuse control, not an exact global quota. Each successful health query exchanges the refresh grant once and shares the resulting short-lived token among its subrequests. Use Google and Cloudflare limits when planning capacity. Separate deployments isolate owners.
 

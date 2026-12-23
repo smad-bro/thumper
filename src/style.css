@@ -153,13 +153,59 @@ nav svg {width: 23px; height: 23px}
 }
 a svg {vertical-align: middle}
 p a svg, .quiet[href^="https"] svg {width: 16px; height: 16px}
-.pick {display:flex; width:100%; text-align:left; background:transparent; border-radius:0; gap:14px; padding:18px 0; border-bottom:1px solid var(--line); font-size:18px; justify-content:flex-start}
-.pick:hover {background:var(--surface)}
-.pick > svg {margin-left:auto; margin-right:6px}
-.pick small {margin-top:6px}
-.pick:nth-of-type(1) .glyph {color:var(--lime)}
-.pick:nth-of-type(2) .glyph {color:#40e4cb}
-.handoff,.done,.indent .button,.indent .primary {margin-top:24px}
+/* The app name, official mark and action share a single keyboard target. */
+.picker {max-width:948px; margin:38px auto 0}
+.picker > p {margin:10px 0 24px}
+.chooser .new-access {margin:0}
+.chooser .new-access > summary {gap:12px}
+.chooser .new-access > summary::after {margin-left:auto}
+.chooser .defaults, .chooser .customized {margin-top:10px}
+.chooser .customized {display:none}
+.chooser .new-access:not([open]):has(input:not(:checked)[checked],input:checked:not([checked])) ~ .customized {display:block}
+.chooser .new-access[open] + .defaults,
+.chooser .new-access:has(input[type=checkbox]:not(:checked)[checked],input[type=checkbox]:checked:not([checked])) + .defaults {display:none}
+.app-groups, .manual-apps > div {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:clamp(32px,6vw,78px)}
+.app-groups h2 {margin:32px 0 10px; font-size:21px; letter-spacing:-.025em}
+.manual-apps {grid-column:1/-1}
+.pick {display:flex; width:100%; text-align:left; background:transparent; border-radius:0; gap:14px; padding:15px 0; border-top:1px solid var(--line); font-size:18px; justify-content:flex-start}
+.pick:hover, .pick:focus-visible {background:var(--surface)}
+.pick-text {min-width:0; flex:1}
+.pick small {margin-top:3px; line-height:1.35}
+.pick > svg {margin:0 10px; color:var(--dim)}
+.pick .glyph, .agent-link .glyph:has(img) {background:transparent}
+.pick .glyph:not(:has(img)) {background:var(--surface)}
+.open-app {display:inline-flex; align-items:center; justify-content:center; gap:5px; border-radius:50px; background:#1b1e2a; font-size:14px; padding:9px 13px; flex:none}
+.open-app svg {width:16px; height:16px}
+.pick:hover .open-app,.pick:focus-visible .open-app {background:var(--lime);color:#111607}
+.chooser[aria-busy] .pick {cursor:wait;opacity:.68}
+.app-mark {display:block; object-fit:contain}
+.agent-link .app-mark {width:31px; height:31px}
+.app-title {display:flex; align-items:center; gap:14px}
+.app-title span {min-width:0}
+.app-title .app-mark {flex:none}
+.report-link .app-mark,.sharing .app-mark {width:25px;height:25px}
+.app-mark[src="/logos/mistral.svg"] {height:26px}
+.issued .launch,.issued h1 + p {margin-top:22px}
+.launch {margin-top:12px}
+.launch + p small {margin-top:8px}
+.issued .fallback {margin-top:22px; border-top:1px solid var(--line)}
+.issued > ol {margin-top:26px}
+.done,.indent .button,.indent .primary {margin-top:24px}
+@media(max-width:850px){
+  .picker {margin-top:18px}
+  .app-groups,.manual-apps > div {display:block}
+  .app-groups h2 {margin:25px 0 9px; font-size:19px}
+  .pick {gap:11px; padding:13px 0; font-size:17px}
+  .pick .glyph {height:38px; width:38px}
+  .pick .app-mark {width:32px; height:32px}
+  .pick small {font-size:13px}
+  .open-app {font-size:13px; padding:9px 11px}
+}
+@media(max-width:360px){
+  .pick {gap:8px}
+  .pick small {font-size:12px}
+  .open-app {padding:8px 10px}
+}
 #import-status {margin-top:8px}
 input[type="file"]::file-selector-button {color:var(--ink); border:0; background:#262b40; cursor:pointer; padding:10px 14px; border-radius:20px; margin-right:12px}
 .no-keys {display:flex; align-items:center; gap:18px; margin:32px 0; max-width:350px; color:var(--dim)}

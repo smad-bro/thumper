@@ -16,7 +16,6 @@ pub const SCOPES: [&str; 3] = [
     "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
 ];
 pub const CALLBACK: &str = "/oauth/callback";
-pub const KINDS: [&str; 4] = ["Muse", "MCP", "REST", "VS Code"];
 pub const MAX_KEYS: usize = 32;
 
 #[derive(Serialize, Deserialize, Default, Clone)]
@@ -184,7 +183,7 @@ impl Vault {
             || name.is_empty()
             || name.chars().count() > 48
             || name.chars().any(char::is_control)
-            || !KINDS.contains(&kind)
+            || crate::agents::find(kind).is_none()
             || self.agents.len() >= MAX_KEYS
         {
             return None;

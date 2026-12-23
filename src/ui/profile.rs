@@ -112,7 +112,8 @@ pub(super) fn page(s: &Screen) -> Markup {
                 p{"Select an agent to change what you share."}
                 @for a in &v.agents{
                     a class="agent-link" href=(format!("/agents/{}",a.id())){
-                        span class="name"{b{(a.name)}small{
+                        (connect::mark(&a.kind))
+                          span class="name"{b{(a.name)}small{
                             @if a.access.profile(){(summary(Access{about:a.access.about,goals:a.access.goals,body:a.access.body,..Default::default()}))}
                             @else{"Profile private"}
                         }}(icon("arrow"))

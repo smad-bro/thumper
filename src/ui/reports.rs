@@ -150,7 +150,8 @@ fn usage(s: &Screen, r: &Report) -> Markup {
                     @let count=r.agents.get(agent.id()).map_or(0,|c|c.calls);
                     @if r.selected.is_empty() || r.selected==agent.id(){
                         a class="agent-link report-link" href=(if r.selected.is_empty(){format!("/reports?days={}&agent={}",r.days,agent.id())}else{format!("/agents/{}",agent.id())}){
-                            span class="name"{b{(agent.name)}
+                            (connect::mark(&agent.kind))
+                          span class="name"{b{(agent.name)}
                             @if let Some(stat)=r.agents.get(agent.id()){small{(when(stat.last_at,v.offset))}}
                             @else{small{"No requests in range"}}}
                             strong{(count)}(icon("arrow"))

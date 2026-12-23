@@ -1,6 +1,6 @@
 # Thumper
 
-Ask Muse or another AI agent about your Fitbit or Pixel Watch data. Thumper runs in your Cloudflare account. You control what each agent can read.
+Ask Muse, Claude or another AI agent about your Fitbit or Pixel Watch data. Thumper runs in your Cloudflare account. You control what each agent can read.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/smad-bro/thumper)
 
@@ -30,16 +30,19 @@ In [Google’s Testing mode](https://developers.google.com/health/setup#token_be
 
 ## 3. Connect your agent
 
-On **Choose an agent**, review **Access for this key**. Daily readings and history are on by default. Profile sharing and comparisons are off.
+Under **Access for this key**, review what to share. Daily readings and history are on by default. Profile sharing and comparisons are off.
 
-Choose an agent to create its **read-only key**. Save it now. Thumper shows it once. Never paste it into chat.
+Select **Open** beside your app. Return to Thumper to copy the **one-time key**. Never paste it into chat.
 
-| Agent | How to connect |
+| Agent | Finish connecting |
 | --- | --- |
-| **Muse** | Select **Copy setup & open Muse**. Send the copied message, then return for the key. Paste it only into Muse’s secure **Connect** form. |
-| **VS Code** | Select **Install in VS Code**, start Thumper and enter the key in the password prompt. |
-| **MCP** | Add the MCP URL as **Streamable HTTP**. Enter the key in the bearer token field. |
-| **REST** | Use the endpoint URL with `GET` and bearer authentication. |
+| **Muse** | Review and send the copied setup message. Enter the key only in the secure **Connect** form. |
+| **Claude** | Add a custom connector with the copied URL. Choose **API key** and **Authorization: Bearer**. |
+| **Mistral Vibe** | In **Connectors**, add a custom MCP connector. Paste the URL and use the key as the bearer token. |
+| **VS Code** | Install and start Thumper for GitHub Copilot. Enter the key in the password prompt. |
+| **Cursor or LM Studio** | Review the installation. Replace `<THUMPER_API_KEY>` in your private MCP settings and keep the `Bearer ` prefix. |
+
+For other agents, use **MCP** (Streamable HTTP) or **REST** (GET) with bearer authentication. [See the chooser and setup tips](docs/guide.md#open-an-agent).
 
 To test MCP, ask **“List Thumper’s tools without reading my data.”** With daily readings enabled, look for `get_health`.
 

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 //! Shared domain logic is independent of the Cloudflare runtime.
+pub mod agents;
 pub mod baseline;
 pub mod health;
 pub mod protocol;

@@ -242,9 +242,12 @@ fn google(s: &Screen) -> Markup {
     }}
     @if let Some(t)=v.expires{p{"Google access expires "(when(t,v.offset))" "(zone(v.offset))"."}}
     form method="post" action="/setup/offset"{(s.fields())(offset(v,"saved-offset"))button{"Save time offset"}}
-    @if v.web{form method="post" action="/setup/renew"{(s.fields())input type="hidden" name="offset" value=(v.offset);button{"Reconnect Google Health"}}}
+    @if v.renewal_client().is_some(){
+    form method="post" action="/setup/renew"{(s.fields())input type="hidden" name="offset" value=(v.offset);button class="primary"{"Reconnect Google Health"(icon("arrow"))}}
+    @if v.renewal.is_some(){p{"Web client saved. Your current connection stays active until you reconnect or the grant expires."}}
     }
-    @if !v.linked() || !v.web{
+    }
+    @if !v.linked() || v.renewal_client().is_none(){
     @if v.linked(){h2{"Set up browser renewal"}p{"Your current link uses a desktop client. Complete these steps once to renew from this browser with the same Google account."}}
     @else{p{"Use the account linked to the Google Health app on your phone. Keep this page open while you set up Google Cloud."}}
     h2{"1. Enable Google Health"}
@@ -272,7 +275,16 @@ fn google(s: &Screen) -> Markup {
     h2{"4. Connect your account"}
     p{"Thumper stores encrypted Google credentials in your Cloudflare account. Agents with a key can request your approved data and may keep the results. Review "(external("how your data is used","https://github.com/smad-bro/thumper/blob/main/PRIVACY.md"))"."}
     button class="primary"{"Continue to Google"(icon("arrow"))}
+    @if v.linked(){button formaction="/setup/client"{"Save for next renewal"}}
     }
+    }@else{
+    details{summary{"Change web client"}
+    p{"Create a web client in "(external("Google Cloud","https://console.cloud.google.com/auth/clients"))" with this redirect URI. This change applies the next time you reconnect."}
+    (copy("callback","Authorized redirect URI",&format!("{}{CALLBACK}",s.origin)))
+    form method="post" action="/setup/client"{(s.fields())
+    label for="client_id"{"Client ID"}input name="client_id" id="client_id" required autocomplete="off" spellcheck="false";
+    label for="client_secret"{"Client secret"}input name="client_secret" id="client_secret" type="password" required autocomplete="new-password";
+    button class="done"{"Save for next renewal"}}}
     }
     p{"In Google’s Testing mode, reconnect every seven days."}
     @if v.linked(){

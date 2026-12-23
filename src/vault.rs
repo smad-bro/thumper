@@ -45,6 +45,9 @@ pub struct Vault {
     pub granted: Vec<String>,
     pub expires: Option<i64>,
     pub web: bool,
+    // A web client may be staged before the current grant expires.
+    #[serde(default)]
+    pub renewal: Option<Client>,
     pub checked: Option<i64>,
     pub failed: bool,
 }
@@ -142,6 +145,9 @@ impl Client {
     }
 }
 impl Vault {
+    pub fn renewal_client(&self) -> Option<&Client> {
+        self.renewal.as_ref().or(self.web.then_some(&self.client))
+    }
     pub fn linked(&self) -> bool {
         !self.refresh.is_empty()
     }
@@ -219,6 +225,25 @@ mod tests {
         assert!(open::<String>("key", "cookie", &encoded).is_none());
         assert!(open::<String>("other", "config", &encoded).is_none());
         assert!(open::<String>("key", "config", "YQ").is_none());
+    }
+    #[test]
+    fn staging_a_client_preserves_the_current_grant() {
+        let mut v = Vault {
+            client: Client {
+                id: "old".into(),
+                secret: "previous".into(),
+            },
+            refresh: "grant".into(),
+            ..Default::default()
+        };
+        assert!(v.renewal_client().is_none());
+        v.renewal = Some(Client {
+            id: "new".into(),
+            secret: "next".into(),
+        });
+        assert_eq!(v.renewal_client().unwrap().id, "new");
+        assert_eq!(v.client.id, "old");
+        assert_eq!(v.refresh, "grant");
     }
     #[test]
     fn separate_agent_access() {

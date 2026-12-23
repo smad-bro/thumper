@@ -8,16 +8,16 @@ Give your own agents read-only access to synced Fitbit and Pixel Watch data. Eac
 
 ## Get connected
 
-1. **Deploy.** Click the button above. Connect GitHub, choose a fresh Worker and D1 database, and let Cloudflare create your copy. Generate a unique random password of at least 32 characters in your password manager. Save it as the **SETUP_PASSWORD** secret in Cloudflare. Keep it safe. It unlocks your dashboard and encrypts your connection settings.
+1. **Deploy.** Click the button above. Connect GitHub, choose a fresh Worker and D1 database, and let Cloudflare create your copy. Choose a private copy and turn off preview builds to keep the deployment isolated. Generate a unique random password of at least 32 characters in your password manager. Save it as the **SETUP_PASSWORD** secret in Cloudflare. Keep it safe. It unlocks your dashboard and encrypts your connection settings.
 2. **Open your Worker.** After the build, visit your own HTTPS Worker URL and enter that password. Choose **Set up Google Health**. The wizard links to the Google Cloud pages and supplies the exact scopes and redirect URI.
 3. **Authorize Google.** Use a dedicated Google Cloud project, enable Google Health API, select an External audience in Testing, and add yourself as a test user. Create a **Web application** OAuth client with the redirect URI from Thumper. Select the downloaded client JSON in the dashboard to fill both fields, or paste the ID and secret. Review the time offset and select **Continue to Google**.
 4. **Pick your agent.** Choosing an agent creates a key and shows it once. Follow the short guide on that page. Return to **Agents** to check the last request or revoke a key.
 
-Each deployment needs its own Google OAuth client. Google controls consent. In [Testing mode](https://developers.google.com/health/setup), reconnect every seven days under **Google Health → Reconnect Google Health**. Use [Google’s verification guide](https://developers.google.com/health/app-verification) before changing your audience. The app serves a single owner.
+Each deployment needs its own Google OAuth client. Google controls consent. In [Testing mode](https://developers.google.com/health/setup), reconnect every seven days under **Google Health → Reconnect Google Health**. Use [Google’s verification guide](https://developers.google.com/health/app-verification) before changing your audience. The app serves a single owner. You can save a replacement web client in Google Health before renewal without interrupting your current grant.
 
 ![Example Thumper dashboard with two used keys and one waiting for a request](docs/dashboard.png)
 
-*Example deployment with synthetic connections.* Solid lines represent keys used for MCP or REST. Dashed lines are waiting for a first request. A request timestamp shows past activity, not a persistent session. **Test connection** checks your Google Health identity without fetching measurements.
+*Example deployment with synthetic connections.* Solid lines represent keys used for MCP or REST. Dashed lines are waiting for a first request. A request timestamp shows when the key was last used. **Test connection** checks your Google Health identity without fetching measurements.
 
 ## Connect an agent
 

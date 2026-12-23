@@ -264,6 +264,7 @@ async fn callback(
         offset: p.offset,
         owner,
         web: true,
+        renewal: None,
         refresh: refresh.into(),
         granted: scopes,
         checked: Some(now()),
@@ -399,6 +400,14 @@ pub async fn handle(
     };
     match path {
         CALLBACK => callback(url, db, &key, &s, v, &prior).await,
+        "/setup/client" if v.linked() => {
+            v.renewal = Some(
+                Client::parse(field("client_id")?, field("client_secret")?)
+                    .ok_or(Fault(400, "client"))?,
+            );
+            save(db, &key, &v, &prior).await?;
+            redirect("/google")
+        }
         "/setup/start" | "/setup/renew" | "/setup/offset" => {
             let offset = field("offset")?
                 .parse::<i32>()
@@ -410,8 +419,8 @@ pub async fn handle(
                 save(db, &key, &v, &prior).await?;
                 return redirect("/google");
             }
-            let client = if path == "/setup/renew" && v.web {
-                v.client.clone()
+            let client = if path == "/setup/renew" {
+                v.renewal_client().ok_or(BAD)?.clone()
             } else {
                 Client::parse(field("client_id")?, field("client_secret")?)
                     .ok_or(Fault(400, "client"))?

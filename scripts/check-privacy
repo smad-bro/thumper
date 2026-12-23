@@ -1,0 +1,29 @@
+#!/bin/sh
+# Run from the repository root. Do not echo matches or private file names.
+set -eu
+
+ignored=$(git ls-files --cached --ignored --exclude-per-directory=.gitignore)
+if [ -n "$ignored" ]; then
+    echo "A tracked file matches .gitignore. Inspect git ls-files -ci --exclude-per-directory=.gitignore locally." >&2
+    exit 1
+fi
+
+template=$(git rev-parse :.dev.vars.example)
+if [ "$template" != "$(printf 'SETUP_PASSWORD=\n' | git hash-object --stdin)" ]; then
+    echo "Keep only the empty SETUP_PASSWORD setting in .dev.vars.example." >&2
+    exit 1
+fi
+
+# A checkout can keep the verified CLI local to Git instead of installing it globally.
+PATH="$(git rev-parse --git-common-dir)/thumper-tools:$PATH"
+export PATH
+if ! command -v gitleaks >/dev/null; then
+    echo "Install Gitleaks 8.30.1 or later to run privacy checks. See CONTRIBUTING.md." >&2
+    exit 1
+fi
+
+case "$*" in
+    "") exec gitleaks git --redact --no-banner --staged . ;;
+    --history) exec gitleaks git --redact --no-banner --log-opts="--all --full-history" . ;;
+    *) echo "Usage: scripts/check-privacy [--history]" >&2; exit 2 ;;
+esac

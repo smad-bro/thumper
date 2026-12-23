@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability or private data exposure
+    url: https://github.com/smad-bro/thumper/security/advisories/new
+    about: Contact maintainers privately. Never include live credentials or health records.

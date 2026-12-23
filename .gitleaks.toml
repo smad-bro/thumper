@@ -1,0 +1,48 @@
+title = "Thumper repository privacy checks"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "thumper-credential"
+description = "Thumper agent key or OAuth access or refresh token"
+regex = '''th[par]_[A-Za-z0-9_-]{43}'''
+
+[[rules]]
+id = "thumper-private-setting"
+description = "Populated setup credential, owner or Google grant"
+regex = '''(?i)\b(?:SETUP_PASSWORD|OWNER_EMAIL|CLOUDFLARE_API_TOKEN|client_secret|refresh_token|access_token)["']?[ \t]*(?::[ \t]*["']|=[ \t]*["']?)([^\s"'{}<>,;]{6,})'''
+secretGroup = 1
+
+[[rules]]
+id = "thumper-deployment"
+description = "Cloudflare database or account identifier"
+regex = '''(?i)\b(?:database_id|account_id|CLOUDFLARE_ACCOUNT_ID)["']?\s*[:=]\s*["']?([a-f0-9-]{32,36})'''
+secretGroup = 1
+[[rules.allowlists]]
+regexes = ['''^00000000-0000-0000-0000-000000000000$''']
+
+[[rules]]
+id = "thumper-host"
+description = "Personal Worker hostname"
+regex = '''(?i)[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev'''
+[[rules.allowlists]]
+regexes = ['''^YOUR-WORKER\.YOUR-SUBDOMAIN\.workers\.dev$''']
+
+[[rules]]
+id = "local-home"
+description = "Local user directory"
+regex = '''(?:/(?:Users|home)/|[a-zA-Z]:\\Users\\)([^/\\\s"']+)[/\\]'''
+secretGroup = 1
+
+[[rules]]
+id = "personal-email"
+description = "Email address outside example domains"
+regex = '''(?i)[a-z0-9_.%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b'''
+[[rules.allowlists]]
+regexes = ['''(?i)@(?:example\.(?:com|net|org)|[a-z0-9.-]+\.example|users\.noreply\.github\.com)$''']
+# The login test exercises the literal Gmail domain restriction.
+[[rules.allowlists]]
+condition = "AND"
+paths = ['''^src/vault\.rs$''']
+regexes = ['''^(?:owner|else)@gmail\.com$''']
